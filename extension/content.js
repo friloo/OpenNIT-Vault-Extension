@@ -26,22 +26,17 @@ const RE_PASS_NEG = /(hint|frage|question|reminder|recovery|forgot|vergessen)/i;
 const RE_OTP      = /(otp|totp|2fa|mfa|one[-_ ]?time|einmal|verification|verify|verifizier|authenticat|auth[-_ ]?code|security[-_ ]?code|sms[-_ ]?code|passcode|one_?time_?code|2[-_ ]?step|two[-_ ]?factor|bestätigungscode|einmalkennwort|einmalpasswort)/i;
 const RE_CODEONLY = /(\b|_)(code|pin|token)(\b|_)/i;
 
-// ── Farben: folgen dem Farbschema des Systems ───────────────────────────────
-const DARK = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-const C = DARK ? {
-    bg: '#1e2130', line: '#2e3243', sep: '#262a3a', text: '#e6e8ef', muted: '#9aa3b5', hover: '#262a3a',
-    footer: '#181b26', teamBg: '#3b2f6b', teamText: '#c4b5fd', brand: '#a5b4fc', chipBg: '#0c4a6e', chipLine: '#075985', chipText: '#bae6fd',
-    pkBg: '#0c4a6e', pkText: '#bae6fd', shadow: '0 10px 32px rgba(0,0,0,.55)', empty: '#6b7280',
-} : {
-    bg: '#fff', line: '#e3e6ef', sep: '#f1f3f5', text: '#1f2330', muted: '#79839a', hover: '#f5f6fb',
-    footer: '#f6f7fb', teamBg: '#ede9fe', teamText: '#6d28d9', brand: '#4f46e5', chipBg: '#e0f2fe', chipLine: '#bae0fd', chipText: '#0369a1',
-    pkBg: '#e0f2fe', pkText: '#0369a1', shadow: '0 10px 32px rgba(31,35,48,.20)', empty: '#aab2c3',
+// ── Farben: aus theme.js, folgen dem Farbschema des Systems ─────────────────
+const T = VaultTheme.current();
+const C = {
+    bg: T.bg, line: T.line, sep: T.line, text: T.ink, muted: T.muted, hover: T.surface, footer: T.hover,
+    teamBg: T.tagBg, teamText: T.tagInk, brand: T.brand, chipBg: T.okBg, chipLine: T.okBg, chipText: T.okInk,
+    pkBg: T.brandPale, pkText: T.brand, tile: T.surface, tileText: T.tagInk, shadow: T.shadow, empty: T.faint,
 };
 
 // ── kleine Helfer ───────────────────────────────────────────────────────────
 function lc(s) { return String(s || '').toLowerCase(); }
 function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-function vaultHue(s) { s = String(s || '?'); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360; return h; }
 function vaultClipCopy(text) {
     // Ohne frische Nutzerinteraktion verweigert der Browser den direkten Zugriff;
     // dann schreibt der Hintergrund über das Offscreen-Dokument.
@@ -422,8 +417,8 @@ function renderDrop(field, entries, mode, offerGen) {
     Object.assign(drop.style, {
         position: 'fixed', top: (rect.bottom + 4) + 'px', left: rect.left + 'px',
         width: Math.max(rect.width, 300) + 'px', background: C.bg, border: '1px solid ' + C.line,
-        borderRadius: '12px', boxShadow: C.shadow, zIndex: '2147483647',
-        fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif', fontSize: '13px',
+        borderRadius: '10px', boxShadow: C.shadow, zIndex: '2147483647',
+        fontFamily: VaultTheme.FONT, fontSize: '13px', lineHeight: '1.35',
         overflow: 'hidden', maxHeight: '320px', overflowY: 'auto', color: C.text,
     });
 
@@ -434,12 +429,12 @@ function renderDrop(field, entries, mode, offerGen) {
 
     const hd = document.createElement('div');
     Object.assign(hd.style, {
-        padding: '9px 13px', background: 'linear-gradient(135deg,#4f46e5 0%,#5b6ee8 45%,#3c8dbc 100%)',
-        color: '#fff', fontWeight: '700', fontSize: '10.5px',
-        display: 'flex', alignItems: 'center', gap: '7px', letterSpacing: '.05em', textTransform: 'uppercase',
+        padding: '8px 12px', background: C.bg, borderBottom: '1px solid ' + C.line,
+        display: 'flex', alignItems: 'center', gap: '8px',
     });
-    hd.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> '
-        + esc(appLabel) + (mode === 'otp' ? ' &middot; 2FA' : ' &middot; Vault');
+    hd.innerHTML = VaultTheme.wordmarkHtml(T, 16)
+        + '<span style="margin-left:auto;font-size:11px;color:' + C.muted + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'
+        + (mode === 'otp' ? '2FA-Code' : esc(appLabel)) + '</span>';
     drop.appendChild(hd);
 
     // Neues Passwort: Generator als ersten Vorschlag anbieten.
@@ -450,7 +445,7 @@ function renderDrop(field, entries, mode, offerGen) {
             padding: '9px 13px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '10px',
             borderBottom: '1px solid ' + C.sep, background: C.bg,
         });
-        item.innerHTML = '<span style="width:22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;background:' + C.chipBg + ';color:' + C.chipText + ';flex-shrink:0;">'
+        item.innerHTML = '<span style="width:26px;height:26px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;background:' + C.chipBg + ';color:' + C.chipText + ';flex-shrink:0;">'
             + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></span>'
             + '<div style="flex:1;min-width:0;"><div style="font-weight:600;color:' + C.text + ';font-size:12.5px;">Starkes Passwort erzeugen</div>'
             + '<div style="color:' + C.muted + ';font-size:11px;">' + VaultGen.DEFAULT_LENGTH + ' Zeichen, Buchstaben, Ziffern und Sonderzeichen</div></div>';
@@ -473,11 +468,11 @@ function renderDrop(field, entries, mode, offerGen) {
                 padding: '9px 13px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '10px',
                 borderBottom: '1px solid ' + C.sep, background: C.bg,
             });
-            item.innerHTML = '<span style="width:22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;background:' + C.pkBg + ';color:' + C.pkText + ';flex-shrink:0;">'
+            item.innerHTML = '<span style="width:26px;height:26px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;background:' + C.pkBg + ';color:' + C.pkText + ';flex-shrink:0;">'
                 + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.85 12.15 19 4"/><path d="M18 5l2 2"/><path d="M15 8l2 2"/></svg></span>'
                 + '<div style="flex:1;min-width:0;"><div style="font-weight:600;color:' + C.text + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;">' + esc(k.title) + '</div>'
                 + '<div style="color:' + C.pkText + ';font-size:11px;font-weight:600;">Mit Passkey anmelden' + (k.user_display || k.user_name ? ' &middot; ' + esc(k.user_display || k.user_name) : '') + '</div></div>'
-                + (k.team_name ? '<span style="font-size:9px;background:' + C.teamBg + ';color:' + C.teamText + ';border-radius:5px;padding:1.5px 6px;white-space:nowrap;flex-shrink:0;font-weight:700;">' + esc(k.team_name) + '</span>' : '');
+                + (k.team_name ? '<span style="font-size:11px;background:' + C.teamBg + ';color:' + C.teamText + ';border-radius:10px;padding:2px 8px;white-space:nowrap;flex-shrink:0;font-weight:500;">' + esc(k.team_name) + '</span>' : '');
             item.addEventListener('mouseenter', () => {
                 [...drop.querySelectorAll('.vi')].forEach(i => i.classList.remove('selected'));
                 item.classList.add('selected');
@@ -496,26 +491,24 @@ function renderDrop(field, entries, mode, offerGen) {
             borderBottom: '1px solid ' + C.sep, background: C.bg, transition: 'background .1s',
         });
 
-        const _hue = vaultHue(entry.title || '?');
         const favSpan = document.createElement('span');
         Object.assign(favSpan.style, {
-            width: '22px', height: '22px', borderRadius: '6px', display: 'inline-flex', alignItems: 'center',
-            justifyContent: 'center', fontSize: '11px', fontWeight: '700', flexShrink: '0', overflow: 'hidden',
-            background: 'hsl(' + _hue + ',52%,90%)', color: 'hsl(' + _hue + ',55%,38%)',
+            width: '26px', height: '26px', borderRadius: '6px', display: 'inline-flex', alignItems: 'center',
+            justifyContent: 'center', fontSize: '12px', fontWeight: '600', flexShrink: '0', overflow: 'hidden',
+            background: C.tile, color: C.tileText,
         });
         favSpan.textContent = (entry.title || '?').charAt(0).toUpperCase();
         // Serverseitig gecachtes Favicon nachladen (kein externer Call)
         if (entry.has_favicon) {
             chrome.runtime.sendMessage({ type: 'GET_FAVICON', id: entry.id }, r => {
                 if (r && r.dataUrl) {
-                    favSpan.style.background = DARK ? '#2e3243' : '#eef0f7';
                     favSpan.innerHTML = '<img src="' + r.dataUrl + '" alt="" style="width:16px;height:16px;object-fit:contain;">';
                 }
             });
         }
 
         const team = entry.team_name
-            ? '<span style="font-size:9px;background:' + C.teamBg + ';color:' + C.teamText + ';border-radius:5px;padding:1.5px 6px;white-space:nowrap;flex-shrink:0;font-weight:700;">' + esc(entry.team_name) + '</span>'
+            ? '<span style="font-size:11px;background:' + C.teamBg + ';color:' + C.teamText + ';border-radius:10px;padding:2px 8px;white-space:nowrap;flex-shrink:0;font-weight:500;">' + esc(entry.team_name) + '</span>'
             : '';
         const sub = mode === 'otp'
             ? '<span style="color:' + C.brand + ';font-size:11px;font-weight:600;">2FA-Code einfügen</span>'
@@ -543,8 +536,8 @@ function renderDrop(field, entries, mode, offerGen) {
         if (mode === 'login' && entry.has_totp) {
             const chip = document.createElement('button');
             Object.assign(chip.style, {
-                background: C.chipBg, border: '1px solid ' + C.chipLine, borderRadius: '6px', padding: '2px 7px',
-                fontSize: '9px', fontWeight: '700', color: C.chipText, cursor: 'pointer', flexShrink: '0',
+                background: C.chipBg, border: '1px solid ' + C.chipLine, borderRadius: '10px', padding: '2px 8px',
+                fontSize: '11px', fontWeight: '500', color: C.chipText, cursor: 'pointer', flexShrink: '0',
                 letterSpacing: '.03em', fontFamily: 'inherit',
             });
             chip.textContent = '2FA';
@@ -774,21 +767,27 @@ function showCaptureBanner(c) {
     const root = host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
     style.textContent = ':host{all:initial}'
-        + '.b{position:fixed;top:16px;right:16px;width:340px;max-width:calc(100vw - 32px);background:' + C.bg + ';border-radius:14px;box-shadow:' + C.shadow + ';z-index:2147483647;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:' + C.text + '}'
-        + '.hd{padding:9px 13px;background:linear-gradient(135deg,#4f46e5 0%,#5b6ee8 45%,#3c8dbc 100%);color:#fff;font-weight:700;font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;display:flex;align-items:center;gap:7px}'
-        + '.bd{padding:12px 13px 11px}.t{font-weight:700;font-size:13.5px;margin-bottom:3px}.s{color:' + C.muted + ';font-size:12px;margin-bottom:8px;line-height:1.45}'
-        + 'select{width:100%;box-sizing:border-box;padding:7px 9px;border:1.5px solid ' + C.line + ';border-radius:9px;font:inherit;font-size:12px;background:' + C.bg + ';color:' + C.text + ';margin-bottom:8px}'
-        + '.row{display:flex;gap:6px}button{flex:1;padding:8px 6px;border-radius:9px;border:1.5px solid ' + C.line + ';background:' + C.bg + ';font:inherit;font-size:11.5px;font-weight:600;color:' + C.muted + ';cursor:pointer;white-space:nowrap}'
-        + 'button:hover{background:' + C.hover + '}button.p{background:#4f46e5;border-color:#4f46e5;color:#fff}button.p:hover{background:#4338ca}.m{font-size:11px;color:#dc3545;min-height:13px;margin-top:5px}';
+        + VaultTheme.cssVars('.b')
+        + '.b{position:fixed;top:16px;right:16px;width:340px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:14px;background:var(--bg);border-radius:10px;box-shadow:var(--shadow);z-index:2147483647;font-family:' + VaultTheme.FONT + ';font-size:13px;line-height:1.35;color:var(--ink)}'
+        + '.hd{display:flex;align-items:center;gap:8px;margin-bottom:8px}.hd img{display:block}.t{font-weight:600;font-size:14px}'
+        + '.s{color:var(--muted);font-size:12.5px;margin-bottom:10px}'
+        + 'select{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--line-strong);border-radius:8px;font:inherit;background:var(--bg);color:var(--ink);margin-bottom:10px}'
+        + '.row{display:flex;gap:6px;align-items:center}'
+        + 'button{padding:7px 12px;border-radius:8px;border:1px solid var(--line-strong);background:var(--bg);font:inherit;font-size:12.5px;color:var(--tag-ink);cursor:pointer;white-space:nowrap}'
+        + 'button:hover{background:var(--hover)}button:focus-visible,select:focus-visible{outline:2px solid var(--brand);outline-offset:2px}'
+        + 'button.never{border:0;background:none;padding:0;color:var(--brand);font-size:12px;text-decoration:underline;margin-right:auto}'
+        + 'button.p{background:var(--brand-btn);border-color:var(--brand-btn);color:#fff;font-weight:600}button.p:hover{background:var(--brand-btn-hover)}'
+        + '.m{font-size:12px;color:var(--danger);min-height:0;margin-top:6px}';
     root.appendChild(style);
     const box = document.createElement('div');
     box.className = 'b';
     const isUpdate = c.kind === 'update';
-    let html = '<div class="hd"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>' + esc(appLabel) + '</div><div class="bd">';
+    const head = title => '<div class="hd"><img src="' + VaultBrand.mark + '" alt="" width="' + VaultBrand.markW + '" height="' + VaultBrand.markH + '"><span class="t">' + title + '</span></div>';
+    let html = '<div class="bd">';
     if (isUpdate) {
-        html += '<div class="t">Passwort aktualisieren?</div><div class="s">Für <b>' + esc(c.entry.title) + '</b>' + (c.user ? ' (' + esc(c.user) + ')' : '') + ' wurde ein anderes Passwort verwendet als gespeichert.</div>';
+        html += head('Passwort aktualisieren?') + '<div class="s">Für <b>' + esc(c.entry.title) + '</b>' + (c.user ? ' (' + esc(c.user) + ')' : '') + ' wurde ein anderes Passwort verwendet als gespeichert.</div>';
     } else {
-        html += '<div class="t">Passwort speichern?</div><div class="s">Anmeldung bei <b>' + esc(c.host) + '</b>' + (c.user ? ' als <b>' + esc(c.user) + '</b>' : '') + ' im Tresor ablegen.</div>';
+        html += head('Passwort speichern?') + '<div class="s">Anmeldung bei <b>' + esc(c.host) + '</b>' + (c.user ? ' als <b>' + esc(c.user) + '</b>' : '') + ' im Tresor ablegen.</div>';
         if (c.targets) {
             html += '<select class="target"><option value="p:0">Persönlich</option>';
             (c.targets.personal && c.targets.personal.folders || []).forEach(f => { html += '<option value="p:' + esc(f.id) + '">Persönlich / ' + esc(f.name) + '</option>'; });
@@ -800,7 +799,7 @@ function showCaptureBanner(c) {
             html += '</select>';
         }
     }
-    html += '<div class="row"><button class="never">Nie für diese Seite</button><button class="later">Nicht jetzt</button><button class="p ok">' + (isUpdate ? 'Aktualisieren' : 'Speichern') + '</button></div><div class="m"></div></div>';
+    html += '<div class="row"><button class="never">Nie für diese Seite</button><button class="later">Später</button><button class="p ok">' + (isUpdate ? 'Aktualisieren' : 'Speichern') + '</button></div><div class="m"></div></div>';
     box.innerHTML = html;
     root.appendChild(box);
     document.documentElement.appendChild(host);
@@ -833,8 +832,8 @@ function showCaptureBanner(c) {
 function showToastNotice(text) {
     const n = document.createElement('div');
     Object.assign(n.style, {
-        position: 'fixed', bottom: '18px', right: '18px', background: '#212529', color: '#fff', padding: '9px 13px',
-        borderRadius: '8px', fontSize: '12px', fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif',
+        position: 'fixed', bottom: '18px', right: '18px', background: '#111827', color: '#fff', padding: '9px 13px',
+        borderRadius: '8px', fontSize: '12.5px', fontFamily: VaultTheme.FONT,
         zIndex: '2147483647', boxShadow: '0 4px 16px rgba(0,0,0,.35)',
     });
     n.textContent = text;
@@ -854,19 +853,18 @@ function showTotpNotification(code, remaining) {
     const notif = document.createElement('div');
     notif.id = ID;
     Object.assign(notif.style, {
-        position: 'fixed', bottom: '18px', right: '18px', background: '#212529', color: '#fff',
-        padding: '10px 14px', borderRadius: '8px', fontSize: '12px',
-        fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', zIndex: '2147483647',
+        position: 'fixed', bottom: '18px', right: '18px', background: '#111827', color: '#fff',
+        padding: '10px 14px', borderRadius: '8px', fontSize: '12.5px',
+        fontFamily: VaultTheme.FONT, zIndex: '2147483647',
         boxShadow: '0 4px 16px rgba(0,0,0,.35)', display: 'flex', flexDirection: 'column', gap: '6px',
         minWidth: '180px', cursor: 'pointer',
     });
     notif.innerHTML =
-        '<div style="display:flex;align-items:center;gap:7px;"><span style="font-size:14px;">🔑</span>'
-        + '<span style="color:#adb5bd;font-size:10px;flex:1;">2FA-Code kopiert</span></div>'
-        + '<div style="font-family:monospace;font-size:18px;font-weight:700;letter-spacing:.12em;">' + esc(formatted) + '</div>'
+        '<div style="color:#d1d5db;font-size:11.5px;">2FA-Code kopiert</div>'
+        + '<div style="font-size:18px;font-weight:600;letter-spacing:.06em;font-variant-numeric:tabular-nums;">' + esc(formatted) + '</div>'
         + '<div style="display:flex;align-items:center;gap:7px;"><div style="flex:1;height:3px;background:rgba(255,255,255,.15);border-radius:2px;overflow:hidden;">'
-        + '<div id="__vault_totp_bar" style="height:100%;background:#28a745;width:' + Math.min(100, remaining / TOTP_PERIOD * 100) + '%;transition:width 1s linear;"></div></div>'
-        + '<span id="__vault_totp_t" style="font-size:10px;color:#adb5bd;min-width:22px;text-align:right;">' + remaining + 's</span></div>';
+        + '<div id="__vault_totp_bar" style="height:100%;background:#4ade80;width:' + Math.min(100, remaining / TOTP_PERIOD * 100) + '%;transition:width 1s linear;"></div></div>'
+        + '<span id="__vault_totp_t" style="font-size:11px;color:#d1d5db;min-width:22px;text-align:right;">' + remaining + 's</span></div>';
     document.documentElement.appendChild(notif);
 
     // Gegen einen festen Ablaufzeitpunkt rechnen, damit die Anzeige auch nach
@@ -878,7 +876,7 @@ function showTotpNotification(code, remaining) {
         const bar = document.getElementById('__vault_totp_bar');
         if (secs === 0 || !t) { clearInterval(iv); notif.style.transition = 'opacity .4s'; notif.style.opacity = '0'; setTimeout(() => notif.remove(), 400); return; }
         t.textContent = secs + 's';
-        if (bar) { bar.style.width = Math.min(100, secs / TOTP_PERIOD * 100) + '%'; if (secs <= 10) bar.style.background = '#dc3545'; }
+        if (bar) { bar.style.width = Math.min(100, secs / TOTP_PERIOD * 100) + '%'; if (secs <= 10) bar.style.background = '#f87171'; }
     }, 1000);
     notif.addEventListener('click', () => { clearInterval(iv); notif.remove(); });
 }

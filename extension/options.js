@@ -27,7 +27,7 @@ $('btnSaveSec').addEventListener('click', () => {
         totpAutoCopy: $('totpAutoCopy').checked,
     }, () => {
         chrome.runtime.sendMessage({ type: 'LOCK_NOW' });
-        $('savedSecMsg').innerHTML = '<span class="save-ok">&#10003; Gespeichert</span>';
+        $('savedSecMsg').innerHTML = '<span class="save-ok">Gespeichert</span>';
         setTimeout(() => { $('savedSecMsg').textContent = ''; }, 2000);
     });
 });
@@ -53,7 +53,7 @@ $('btnSave').addEventListener('click', () => {
 
     chrome.storage.local.set({ serverUrl: url }, () => {
         chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' });
-        $('savedMsg').innerHTML = '<span class="save-ok">&#10003; Gespeichert</span>';
+        $('savedMsg').innerHTML = '<span class="save-ok">Gespeichert</span>';
         setTimeout(() => { $('savedMsg').textContent = ''; }, 2000);
     });
 });
@@ -70,9 +70,9 @@ async function pkceChallenge(verifier) {
 }
 function ssoMsg(msg, ok) {
     const el = $('ssoMsg');
-    if (ok === null) { el.innerHTML = msg ? ('<span style="color:#6c757d;font-size:.82rem;">' + esc(msg) + '</span>') : ''; return; }
-    el.innerHTML = ok ? ('<span class="save-ok">&#10003; ' + esc(msg) + '</span>')
-                      : ('<span style="color:#dc3545;font-size:.82rem;">' + esc(msg) + '</span>');
+    if (ok === null) { el.innerHTML = msg ? ('<span class="note">' + esc(msg) + '</span>') : ''; return; }
+    el.innerHTML = ok ? ('<span class="save-ok">' + esc(msg) + '</span>')
+                      : ('<span class="note bad">' + esc(msg) + '</span>');
     if (ok) setTimeout(() => { el.innerHTML = ''; }, 3000);
 }
 function ssoSet(area, obj) { return new Promise(r => chrome.storage[area].set(obj, r)); }
@@ -156,7 +156,7 @@ function reflectAuthState() {
 function loadConnStatus() {
     chrome.runtime.sendMessage({ type: 'CHECK_STATUS' }, data => {
         if (data && data.ok) {
-            if (data.app_name) { $('optTitle').textContent = 'OpenNIT Vault'; }
+            if (data.app_name) { $('optTitle').textContent = 'Vault'; }
             if (data.user) { $('headerUser').textContent = data.app_name ? (data.user + ' · ' + data.app_name) : data.user; $('headerStatus').style.display = ''; }
             showServerCompat(Number(data.api_version || 0));
             initDeviceKeys(Number(data.api_version || 0) >= 3, !!data.pin_enabled);
@@ -191,7 +191,7 @@ function initDeviceKeys(available, pinEnabled) {
     grp.style.display = '';
     const msg = $('deviceKeyMsg');
     if (!pinEnabled) {
-        msg.style.color = '#b45309';
+        msg.className = 'note warn';
         msg.textContent = 'Es ist kein Tresor-PIN aktiv – ohne PIN gibt es keine Sperre, die ein Gerät aufheben könnte.';
     }
     loadDeviceKeys();
@@ -204,10 +204,11 @@ async function loadDeviceKeys() {
     host.innerHTML = '';
     (r.keys || []).forEach(k => {
         const row = document.createElement('div');
-        row.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:4px;';
-        const used = k.last_used_at ? 'zuletzt ' + String(k.last_used_at).slice(0, 16) : 'noch nicht verwendet';
-        row.innerHTML = '<span style="flex:1;">🔐 ' + esc(k.label) + ' <span style="opacity:.7;">(' + esc(used) + ')</span></span>'
-            + '<button class="btn btn-default btn-xs" type="button" title="Entfernen">Entfernen</button>';
+        row.className = 'device-row';
+        const usedAt = k.last_used_at ? new Date(String(k.last_used_at).replace(' ', 'T')) : null;
+        const used = usedAt && !isNaN(usedAt.getTime()) ? 'zuletzt ' + usedAt.toLocaleDateString('de-DE') : 'noch nicht verwendet';
+        row.innerHTML = '<span class="d-name">' + esc(k.label) + '</span><span class="d-used">' + esc(used) + '</span>'
+            + '<button class="btn btn-xs" type="button">Entfernen</button>';
         row.querySelector('button').addEventListener('click', async () => {
             if (!confirm('Gerät „' + k.label + '" entfernen?')) return;
             const d = await send({ type: 'DEVICE_KEY_DELETE', id: k.id });
@@ -215,17 +216,17 @@ async function loadDeviceKeys() {
         });
         host.appendChild(row);
     });
-    if (!host.children.length) host.innerHTML = '<span style="opacity:.7;">Noch kein Gerät registriert.</span>';
+    if (!host.children.length) host.innerHTML = '<div class="device-row"><span class="d-used">Noch kein Gerät registriert.</span></div>';
 }
 async function registerDeviceKey() {
     const msg = $('deviceKeyMsg');
     const btn = $('btnDeviceRegister');
     btn.disabled = true;
-    msg.style.color = '';
+    msg.className = 'note';
     msg.textContent = '…';
     const begin = await send({ type: 'DEVICE_KEY_BEGIN' });
     if (!begin || !begin.ok) {
-        msg.style.color = '#b45309';
+        msg.className = 'note warn';
         msg.textContent = begin && begin.locked ? 'Tresor gesperrt – bitte zuerst im Popup mit dem PIN entsperren.' : ((begin && begin.error) || 'Keine Verbindung zum Server.');
         btn.disabled = false;
         return;
@@ -242,7 +243,7 @@ async function registerDeviceKey() {
             attestation: 'none', timeout: 60000,
         } });
     } catch (e) {
-        msg.style.color = '#b45309';
+        msg.className = 'note warn';
         msg.textContent = e && e.name === 'InvalidStateError' ? 'Dieses Gerät ist bereits registriert.'
             : e && e.name === 'NotAllowedError' ? 'Abgebrochen oder nicht bestätigt.' : ('Fehler: ' + (e && e.message || e));
         btn.disabled = false;
@@ -255,26 +256,27 @@ async function registerDeviceKey() {
         label: deviceLabel(),
     } });
     btn.disabled = false;
-    if (r && r.ok) { msg.style.color = '#198754'; msg.textContent = 'Gerät registriert.'; loadDeviceKeys(); }
-    else { msg.style.color = '#b45309'; msg.textContent = (r && r.error) || 'Registrierung fehlgeschlagen.'; }
+    if (r && r.ok) { msg.className = 'note ok'; msg.textContent = 'Gerät registriert.'; loadDeviceKeys(); }
+    else { msg.className = 'note warn'; msg.textContent = (r && r.error) || 'Registrierung fehlgeschlagen.'; }
 }
 
 // Der Server nennt den Stand seiner Schnittstelle. Fehlt er oder ist er zu
 // alt, sagt die Seite, welche Funktionen deshalb verborgen bleiben.
-const REQUIRED_API = 2;
+const REQUIRED_API = 3;
 function showServerCompat(v) {
     const el = $('serverCompat');
     if (!el) return;
-    el.style.display = '';
+    el.style.display = 'block';
     if (v >= REQUIRED_API) {
-        el.style.color = '#198754';
-        el.textContent = '✓ Server-Schnittstelle Stand ' + v + ' – alle Funktionen verfügbar.';
-    } else {
-        el.style.color = '#b45309';
-        el.textContent = '⚠ Server-Schnittstelle zu alt (Stand ' + v + ', benötigt ' + REQUIRED_API + '). Ohne Server-Update fehlen: '
-            + 'Team-/Ordnerwahl beim Anlegen, Zusatzfelder, Passwort-Gesundheit, „Passwort aktualisieren?", Passkeys. '
-            + 'Ein eingetragenes 2FA-Secret wird von älteren Servern verworfen.';
+        el.className = 'note ok';
+        el.textContent = 'Server-Schnittstelle Stand ' + v + ' – alle Funktionen verfügbar.';
+        return;
     }
+    el.className = 'note warn';
+    el.textContent = 'Server-Schnittstelle zu alt (Stand ' + v + ', benötigt ' + REQUIRED_API + '). Ohne Server-Update fehlen: '
+        + (v >= 2 ? 'Favoriten, „zuletzt verwendet" und das Entsperren mit dem Gerät.'
+                  : 'Team-/Ordnerwahl beim Anlegen, Zusatzfelder, Passwort-Gesundheit, „Passwort aktualisieren?", Passkeys, '
+                    + 'Favoriten und das Entsperren mit dem Gerät. Ein eingetragenes 2FA-Secret wird von älteren Servern verworfen.');
 }
 
 $('btnSso').addEventListener('click', loginWithSso);

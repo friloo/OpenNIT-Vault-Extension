@@ -5,6 +5,27 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
 
 ## [Unreleased]
 
+### Geändert
+- **Neues, ruhigeres Erscheinungsbild:** Popup, Einstellungen, Entsperr-Fenster und alle Elemente auf der
+  Webseite (Vorschlagsliste, Speichern-Hinweis, Passkey-Dialoge) sind neu gestaltet. Heller Kopf mit dem
+  OpenNIT-Logo, Einträge in ruhigen Gruppen, beschriftete Knöpfe („Kopieren", „Zeigen") statt Symbolen,
+  das OpenNIT-Blau als einzige Akzentfarbe. Farbverlauf, bunte Buchstabenkacheln und Emoji sind entfallen.
+  Der dunkle Modus folgt weiterhin dem Farbschema des Systems.
+- **Symbol der Erweiterung:** Das Schloss auf Farbverlauf ist durch die OpenNIT-Bildmarke ersetzt. Sie
+  steht auf einer weißen Kachel, damit sie auch auf dunklen Browserleisten erkennbar bleibt.
+- **Status im Kopf des Popups:** Statt eines grünen Punkts steht dort in Worten, ob der Tresor entsperrt,
+  gesperrt oder nicht verbunden ist.
+- Die Liste zeigt je Eintrag Titel und Benutzername; die Adresse erscheint als Tooltip und bleibt
+  durchsuchbar. Marken (2FA, Team, Passwort-Gesundheit) stehen rechts in der Zeile.
+- Die Einstellungen melden den Server-Stand jetzt gegen die Schnittstelle 3 und nennen, was mit einem
+  älteren Server fehlt.
+
+### Behoben
+- **Lesbarkeit:** Graue Hinweistexte und Adressen waren zu kontrastarm; alle Texte erfüllen jetzt den
+  üblichen Mindestkontrast. Bei Tastaturbedienung ist der Fokus überall sichtbar.
+- Die Einstellungsseite ordnete „Entsperren mit dem Gerät" und das Tastenkürzel in die Knopfzeile der
+  Sicherheitseinstellungen ein; beide haben jetzt eigene Abschnitte.
+
 ## [2.8.0] - 2026-10-04
 
 ### Hinzugefügt

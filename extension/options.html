@@ -4,247 +4,105 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenNIT Vault &ndash; Einstellungen</title>
+<link rel="stylesheet" href="theme.css">
 <style>
-/* ── Reset & Base ──────────────────────────────────────────────────────── */
-*, *::before, *::after { box-sizing: border-box; }
-body {
-    font-family: "Source Sans Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    font-size: 14px;
-    color: #212529;
-    background: #f4f6f9;
-    margin: 0; padding: 0;
-    min-height: 100vh;
-}
+body { background: var(--page); font-size: 14px; min-height: 100vh; }
 
-/* ── Main navbar (AdminLTE style) ─────────────────────────────────────── */
-.main-header {
-    background: #343a40;
-    border-bottom: 3px solid #007bff;
-    padding: 0 1.25rem;
-    height: 56px;
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    position: sticky;
-    top: 0;
-    z-index: 100;
-    box-shadow: 0 2px 6px rgba(0,0,0,.25);
-}
-.brand-logo {
-    width: 36px; height: 36px;
-    border-radius: 6px;
-    background: none;
-    display: flex; align-items: center; justify-content: center;
-    overflow: hidden; flex-shrink: 0;
-}
-.brand-logo img { width: 26px; height: 26px; object-fit: contain; }
-.brand-text {
-    color: #fff;
-    font-size: 1rem;
-    font-weight: 700;
-    letter-spacing: .01em;
-    white-space: nowrap;
-}
-.brand-sep { color: rgba(255,255,255,.35); margin: 0 2px; font-weight: 300; }
-.brand-sub { color: #adb5bd; font-weight: 400; font-size: .95rem; }
-.header-user {
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-    gap: .5rem;
-    color: #dee2e6;
-    font-size: .82rem;
-}
-.user-badge {
-    background: rgba(255,255,255,.1);
-    border: 1px solid rgba(255,255,255,.15);
-    border-radius: 20px;
-    padding: 3px 10px 3px 6px;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    font-size: .78rem;
-}
-.user-dot { width: 7px; height: 7px; background: #28a745; border-radius: 50%; }
+/* ── Kopf ───────────────────────────────────────────────── */
+.main-header { background: var(--bg); border-bottom: 1px solid var(--line); padding: 14px 20px; display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 10; }
+.brand-logo { display: inline-flex; background: var(--logo-bg); border-radius: 6px; padding: var(--logo-pad); }
+.brand-logo img { height: 30px; width: 100px; object-fit: contain; display: block; }
+.brand-text { font-size: 16px; font-weight: 600; color: var(--brand); border-left: 1px solid var(--line-strong); padding-left: 12px; }
+.brand-sub { font-size: 14px; color: var(--muted); }
+.header-user { margin-left: auto; display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ok-ink); }
+.user-dot { width: 7px; height: 7px; background: var(--ok); border-radius: 50%; }
 
-/* ── Content wrapper ──────────────────────────────────────────────────── */
-.content-wrapper { max-width: 680px; margin: 0 auto; padding: 1.5rem 1.25rem; }
+/* ── Inhalt ─────────────────────────────────────────────── */
+.content-wrapper { max-width: 680px; margin: 0 auto; padding: 24px 20px 40px; display: flex; flex-direction: column; gap: 16px; }
+.card { background: var(--bg); border-radius: 10px; box-shadow: 0 1px 2px rgba(17,24,39,.08), 0 6px 20px rgba(17,24,39,.06); }
+.card-header { padding: 16px 20px 0; }
+.card-header h2 { font-size: 16px; font-weight: 600; }
+.card-body { padding: 14px 20px 20px; display: flex; flex-direction: column; gap: 16px; }
 
-/* ── Card (AdminLTE .card) ───────────────────────────────────────────── */
-.card {
-    background: #fff;
-    border: none;
-    border-radius: .35rem;
-    box-shadow: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.06);
-    margin-bottom: 1.25rem;
-}
-.card-header {
-    background: #f8f9fa;
-    border-bottom: 1px solid #dee2e6;
-    padding: .75rem 1.25rem;
-    border-radius: .35rem .35rem 0 0;
-    display: flex;
-    align-items: center;
-    gap: .5rem;
-}
-.card-header h3 {
-    margin: 0;
-    font-size: .9rem;
-    font-weight: 600;
-    color: #343a40;
-    line-height: 1;
-}
-.card-header .card-tools { margin-left: auto; }
-.card-body { padding: 1.25rem; }
+/* ── Formular ───────────────────────────────────────────── */
+.form-group { display: flex; flex-direction: column; gap: 5px; }
+.control-label { font-size: 13px; font-weight: 500; color: var(--ink); }
+.check { display: flex; align-items: center; gap: 8px; font-weight: 500; cursor: pointer; }
+.form-control { width: 100%; padding: 9px 12px; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid transparent; border-radius: 8px; }
+select.form-control { cursor: pointer; }
+.form-text { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.form-text code, code { font-family: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace; font-size: 12px; background: var(--surface); border-radius: 4px; padding: 1px 5px; }
 
-/* ── Form controls ───────────────────────────────────────────────────── */
-.form-group { margin-bottom: 1rem; }
-.form-group:last-child { margin-bottom: 0; }
-label.control-label {
-    display: block;
-    font-size: .78rem;
-    font-weight: 700;
-    color: #6c757d;
-    text-transform: uppercase;
-    letter-spacing: .04em;
-    margin-bottom: .35rem;
-}
-.form-control {
-    display: block;
-    width: 100%;
-    padding: .45rem .75rem;
-    font-size: .9rem;
-    color: #495057;
-    background: #fff;
-    border: 1px solid #ced4da;
-    border-radius: .25rem;
-    transition: border-color .15s, box-shadow .15s;
-}
-.form-control:focus {
-    outline: none;
-    border-color: #80bdff;
-    box-shadow: 0 0 0 .2rem rgba(0,123,255,.25);
-}
-.form-text { font-size: .78rem; color: #6c757d; margin-top: .25rem; line-height: 1.5; }
+/* ── Knöpfe ─────────────────────────────────────────────── */
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; font: inherit; font-size: 13px; font-weight: 500; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); color: var(--tag-ink); cursor: pointer; text-decoration: none; }
+.btn:hover { background: var(--hover); }
+.btn:disabled { opacity: .55; cursor: default; }
+.btn-primary { background: var(--brand-btn); border-color: var(--brand-btn); color: var(--on-brand); font-weight: 600; }
+.btn-primary:hover { background: var(--brand-btn-hover); border-color: var(--brand-btn-hover); }
+.btn-sm { padding: 7px 12px; }
+.btn-xs { padding: 4px 10px; font-size: 12px; }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
-/* ── Buttons ─────────────────────────────────────────────────────────── */
-.btn {
-    display: inline-flex;
-    align-items: center;
-    gap: .35rem;
-    padding: .4rem .85rem;
-    font-size: .875rem;
-    font-weight: 600;
-    border: 1px solid transparent;
-    border-radius: .25rem;
-    cursor: pointer;
-    transition: background .15s, border-color .15s, color .15s;
-    text-decoration: none;
-}
-.btn-primary { background: #007bff; border-color: #007bff; color: #fff; }
-.btn-primary:hover { background: #0069d9; border-color: #0062cc; }
-.btn-default { background: #fff; border-color: #ced4da; color: #212529; }
-.btn-default:hover { background: #f8f9fa; border-color: #adb5bd; }
-.btn-sm { padding: .28rem .65rem; font-size: .8rem; }
-.btn-group { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-top: .75rem; }
+/* ── Meldungen ──────────────────────────────────────────── */
+.alert { padding: 10px 12px; border-radius: 8px; font-size: 13px; }
+.alert-success { background: var(--ok-bg); color: var(--ok-ink); }
+.alert-danger { background: var(--warn-bg); color: var(--warn-ink); }
+.note { font-size: 12.5px; color: var(--muted); }
+.note.ok, .save-ok { color: var(--ok-ink); font-size: 12.5px; font-weight: 500; }
+.note.warn { color: var(--warn-ink); }
+.note.bad { color: var(--danger); }
+#statusMsg:empty, #ssoMsg:empty, #savedMsg:empty, #savedSecMsg:empty { display: none; }
+#serverCompat { display: none; padding: 10px 12px; border-radius: 8px; background: var(--surface); }
+#serverCompat.ok { background: var(--ok-bg); }
+#serverCompat.warn { background: var(--warn-bg); }
 
-/* ── Alerts ──────────────────────────────────────────────────────────── */
-.alert { padding: .65rem 1rem; border-radius: .25rem; font-size: .85rem; margin-top: .75rem; border: 1px solid transparent; }
-.alert-success { background: #d4edda; color: #155724; border-color: #c3e6cb; }
-.alert-danger  { background: #f8d7da; color: #721c24; border-color: #f5c6cb; }
-.alert-info    { background: #d1ecf1; color: #0c5460; border-color: #bee5eb; }
-.save-ok { color: #28a745; font-size: .82rem; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
-
-/* ── Spinner ─────────────────────────────────────────────────────────── */
-.fa-spin-sm {
-    display: inline-block;
-    width: 12px; height: 12px;
-    border: 2px solid #dee2e6;
-    border-top-color: #007bff;
-    border-radius: 50%;
-    animation: sp .7s linear infinite;
-    vertical-align: middle;
-}
-@keyframes sp { to { transform: rotate(360deg); } }
-
-/* ── Steps list ──────────────────────────────────────────────────────── */
-.steps-list { list-style: none; margin: 0; padding: 0; }
-.steps-list li {
-    display: flex;
-    gap: .875rem;
-    align-items: flex-start;
-    padding: .5rem 0;
-    border-bottom: 1px solid #f1f3f5;
-    font-size: .875rem;
-    color: #495057;
-    line-height: 1.55;
-}
-.steps-list li:last-child { border-bottom: none; padding-bottom: 0; }
-.step-badge {
-    min-width: 22px; height: 22px;
-    background: #007bff;
-    color: #fff;
-    border-radius: 50%;
-    display: flex; align-items: center; justify-content: center;
-    font-size: .7rem;
-    font-weight: 700;
-    flex-shrink: 0;
-    margin-top: .15rem;
-}
+/* ── Geräte, Schritte ───────────────────────────────────── */
+.device-list { border: 1px solid var(--line); border-radius: 8px; }
+.device-list:empty { display: none; }
+.device-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; font-size: 13px; }
+.device-row + .device-row { border-top: 1px solid var(--line); }
+.device-row .d-name { flex: 1; min-width: 0; font-weight: 500; }
+.device-row .d-used { font-size: 12.5px; color: var(--muted); }
+.steps-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; color: var(--ink); line-height: 1.5; }
 </style>
 </head>
 <body>
 
-<!-- Main Header -->
-<nav class="main-header">
-    <div class="brand-logo"><img src="icon128.png" alt=""></div>
-    <span class="brand-text" id="optTitle">OpenNIT Vault</span>
+<header class="main-header">
+    <span class="brand-logo"><img src="logo.png" alt="OpenNIT"></span>
+    <span class="brand-text" id="optTitle">Vault</span>
+    <span class="brand-sub">Einstellungen</span>
     <div class="header-user" id="headerStatus" style="display:none;">
-        <span class="user-badge">
-            <span class="user-dot"></span>
-            <span id="headerUser"></span>
-        </span>
+        <span class="user-dot"></span>
+        <span id="headerUser"></span>
     </div>
-</nav>
+</header>
 
-<div class="content-wrapper">
+<main class="content-wrapper">
 
-    <!-- Connection card -->
-    <div class="card">
-        <div class="card-header">
-            <h3>Server-Verbindung</h3>
-        </div>
+    <section class="card">
+        <div class="card-header"><h2>Server-Verbindung</h2></div>
         <div class="card-body">
             <div class="form-group">
-                <label class="control-label" for="serverUrl">Server-URL</label>
-                <input type="url" class="form-control" id="serverUrl"
-                       placeholder="https://ihre-opennit.firma.de"
-                       value="">
-                <span class="form-text">Adresse Ihrer OpenNIT-Instanz &ndash; ohne abschlie&szlig;enden Slash.</span>
+                <label class="control-label" for="serverUrl">Adresse der OpenNIT-Instanz</label>
+                <input type="url" class="form-control" id="serverUrl" placeholder="https://ihre-opennit.firma.de" value="">
+                <span class="form-text">Nur <code>https://</code>, ohne abschlie&szlig;enden Schr&auml;gstrich.</span>
             </div>
-
-            <!-- SSO-Anmeldung (empfohlen) -->
-            <div class="btn-group">
-                <button class="btn btn-primary" id="btnSso">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:2px;"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
-                    Mit OpenNIT anmelden
-                </button>
-                <button class="btn btn-default" id="btnSave">URL speichern</button>
-                <button class="btn btn-default" id="btnLogout" style="display:none;">Abmelden</button>
+            <div class="btn-row">
+                <button class="btn btn-primary" id="btnSso">Mit OpenNIT anmelden</button>
+                <button class="btn" id="btnSave">Adresse speichern</button>
+                <button class="btn" id="btnLogout" style="display:none;">Abmelden</button>
                 <span id="ssoMsg"></span>
                 <span id="savedMsg"></span>
             </div>
             <span class="form-text">Die Anmeldung erfolgt wie an OpenNIT (lokal + 2FA / Microsoft 365 / Keycloak). Der Zugang wird automatisch erneuert und l&auml;sst sich jederzeit im Vault widerrufen.</span>
             <div id="statusMsg"></div>
-            <div id="serverCompat" style="display:none;margin-top:6px;font-size:12px;"></div>
+            <div id="serverCompat" class="note"></div>
         </div>
-    </div>
+    </section>
 
-    <!-- Security card -->
-    <div class="card">
-        <div class="card-header">
-            <h3>Sicherheit</h3>
-        </div>
+    <section class="card">
+        <div class="card-header"><h2>Sicherheit</h2></div>
         <div class="card-body">
             <div class="form-group">
                 <label class="control-label" for="lockDuration">PIN-Sperre: erneut fragen</label>
@@ -254,53 +112,55 @@ label.control-label {
                     <option value="60">Nach 1 Stunde</option>
                     <option value="session">Bis der Browser geschlossen wird</option>
                 </select>
-                <span class="form-text">Ist im Web-Tresor ein <strong>Tresor-PIN</strong> aktiv, verlangt die Erweiterung diesen PIN – <strong>serverseitig erzwungen</strong>, damit ein gestohlener Token allein nichts nützt. Diese Einstellung legt nur fest, <em>wie lange</em> eine Entsperrung gilt. Ohne gesetzten Tresor-PIN entfällt die Sperre.</span>
+                <span class="form-text">Ist im Web-Tresor ein Tresor-PIN aktiv, verlangt die Erweiterung diesen PIN. Der Server erzwingt das, damit ein gestohlener Zugang allein nichts n&uuml;tzt. Diese Einstellung legt nur fest, wie lange eine Entsperrung gilt. Ohne Tresor-PIN entf&auml;llt die Sperre.</span>
             </div>
             <div class="form-group">
-                <label class="control-label"><input type="checkbox" id="clipClear" checked> Zwischenablage nach 30&nbsp;Sekunden leeren</label>
-                <span class="form-text">Kopierte Passwörter und 2FA-Codes werden nach kurzer Zeit automatisch aus der Zwischenablage entfernt.</span>
+                <label class="control-label check"><input type="checkbox" id="clipClear" checked> Zwischenablage nach 30&nbsp;Sekunden leeren</label>
+                <span class="form-text">Kopierte Passw&ouml;rter und 2FA-Codes werden nach kurzer Zeit automatisch aus der Zwischenablage entfernt.</span>
             </div>
             <div class="form-group">
-                <label class="control-label"><input type="checkbox" id="totpAutoCopy" checked> 2FA-Code beim Anmelden bereitlegen</label>
-                <span class="form-text">Nach dem Ausf&uuml;llen eines Eintrags mit 2FA wird beim n&auml;chsten 2FA-Feld &ndash; auch auf einer Folgeseite &ndash; automatisch ein frischer Code in die Zwischenablage gelegt. Einf&uuml;gen gen&uuml;gt dann mit <strong>Strg&nbsp;+&nbsp;V</strong>.</span>
+                <label class="control-label check"><input type="checkbox" id="totpAutoCopy" checked> 2FA-Code beim Anmelden bereitlegen</label>
+                <span class="form-text">Nach dem Ausf&uuml;llen eines Eintrags mit 2FA wird beim n&auml;chsten 2FA-Feld, auch auf einer Folgeseite, automatisch ein frischer Code in die Zwischenablage gelegt. Einf&uuml;gen gen&uuml;gt dann mit <code>Strg&nbsp;+&nbsp;V</code>.</span>
             </div>
-            <div class="btn-group">
-                <div class="form-group" id="deviceKeyGroup" style="display:none;margin-top:14px;">
-                    <label class="control-label">Entsperren mit dem Gerät</label>
-                    <div style="font-size:12px;margin-bottom:6px;">Windows Hello, Touch ID oder ein Sicherheitsschlüssel entsperrt den Tresor statt des PIN.
-                        Zum Einrichten muss der Tresor gerade entsperrt sein (PIN im Popup eingeben); der PIN bleibt als Rückfall.</div>
-                    <div id="deviceKeyList" style="font-size:12px;margin-bottom:6px;"></div>
-                    <button class="btn btn-default btn-sm" id="btnDeviceRegister" type="button">Dieses Gerät registrieren</button>
-                    <span id="deviceKeyMsg" style="font-size:12px;margin-left:8px;"></span>
-                </div>
-                <div class="form-group" style="margin-top:14px;">
-                    <label class="control-label">Tastenkürzel</label>
-                    <div style="font-size:12px;">Anmeldung ausfüllen: <code id="shortcutKey">Strg + Umschalt + L</code>
-                        (bei genau einem passenden Eintrag; sonst öffnet sich das Popup). Ändern unter
-                        <a href="chrome://extensions/shortcuts" id="shortcutLink">chrome://extensions/shortcuts</a>.</div>
-                </div>
+            <div class="btn-row">
                 <button class="btn btn-primary btn-sm" id="btnSaveSec">Speichern</button>
                 <span id="savedSecMsg"></span>
             </div>
         </div>
-    </div>
+    </section>
 
-    <!-- Setup card -->
-    <div class="card">
-        <div class="card-header">
-            <h3>Einrichtungsschritte</h3>
-        </div>
+    <section class="card" id="deviceKeyGroup" style="display:none;">
+        <div class="card-header"><h2>Entsperren mit dem Ger&auml;t</h2></div>
         <div class="card-body">
-            <ul class="steps-list">
-                <li><span class="step-badge">1</span><span>Tragen Sie oben die <strong>Server-URL</strong> Ihrer OpenNIT-Instanz ein (nur <strong>https://</strong>).</span></li>
-                <li><span class="step-badge">2</span><span>Klicken Sie auf <strong>&bdquo;Mit OpenNIT anmelden&ldquo;</strong> und melden Sie sich wie gewohnt an.</span></li>
-                <li><span class="step-badge">3</span><span>Best&auml;tigen Sie den Zugriff auf den <strong>Passwort-Vault</strong> &ndash; die Erweiterung ist damit verbunden.</span></li>
-                <li><span class="step-badge">4</span><span>Fokussieren Sie ein Login-Feld auf einer Website &ndash; Vault-Vorschl&auml;ge erscheinen automatisch.</span></li>
-            </ul>
+            <span class="form-text">Windows Hello, Touch ID oder ein Sicherheitsschl&uuml;ssel entsperrt den Tresor statt des PIN. Zum Einrichten muss der Tresor gerade entsperrt sein (PIN im Popup eingeben). Der PIN bleibt als R&uuml;ckfall.</span>
+            <div class="device-list" id="deviceKeyList"></div>
+            <div class="btn-row">
+                <button class="btn" id="btnDeviceRegister" type="button">Dieses Ger&auml;t registrieren</button>
+                <span id="deviceKeyMsg" class="note"></span>
+            </div>
         </div>
-    </div>
+    </section>
 
-</div><!-- /.content-wrapper -->
+    <section class="card">
+        <div class="card-header"><h2>Tastenk&uuml;rzel</h2></div>
+        <div class="card-body">
+            <span class="form-text">Anmeldung ausf&uuml;llen: <code id="shortcutKey">Strg + Umschalt + L</code>. Passt genau ein Eintrag zur Seite, wird er sofort ausgef&uuml;llt, sonst &ouml;ffnet sich das Popup. &Auml;ndern unter <a href="chrome://extensions/shortcuts" id="shortcutLink">chrome://extensions/shortcuts</a>.</span>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-header"><h2>Einrichtung in vier Schritten</h2></div>
+        <div class="card-body">
+            <ol class="steps-list">
+                <li>Oben die Adresse Ihrer OpenNIT-Instanz eintragen.</li>
+                <li>Auf &bdquo;Mit OpenNIT anmelden&ldquo; klicken und wie gewohnt anmelden.</li>
+                <li>Den Zugriff auf den Passwort-Vault best&auml;tigen. Die Erweiterung ist damit verbunden.</li>
+                <li>Auf einer Webseite in ein Anmeldefeld klicken. Die Vorschl&auml;ge aus dem Tresor erscheinen von selbst.</li>
+            </ol>
+        </div>
+    </section>
+
+</main>
 
 <script src="options.js"></script>
 </body>

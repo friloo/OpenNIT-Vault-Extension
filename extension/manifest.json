@@ -41,6 +41,8 @@
                 "<all_urls>"
             ],
             "js": [
+                "brand.js",
+                "theme.js",
                 "passkey-bridge.js"
             ],
             "run_at": "document_start"

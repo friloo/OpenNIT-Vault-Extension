@@ -1,0 +1,52 @@
+/*
+ * OpenNIT Vault – gemeinsame Farben und Grundformen
+ *
+ * Einzige Quelle für Farbwerte der Erweiterungsseiten (Popup, Einstellungen,
+ * Entsperr-Fenster). Blau und Grün stammen aus dem OpenNIT-Logo; der dunkle
+ * Modus folgt dem Farbschema des Systems. Die Elemente auf der Webseite
+ * (content.js, passkey-bridge.js) können kein Stylesheet der Erweiterung
+ * laden und führen dieselben Werte in VaultTheme (brand.js).
+ */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+    --bg: #ffffff; --surface: #f3f4f6; --hover: #f9fafb; --page: #eef2f6;
+    --line: #e5e7eb; --line-strong: #d1d5db;
+    --ink: #111827; --muted: #4b5563; --faint: #6b7280;
+    --brand: #1f5f86; --brand-strong: #1a3a5c; --brand-btn: #1f5f86; --brand-btn-hover: #1a4d6e; --on-brand: #ffffff;
+    --brand-pale: #e8f4fd; --brand-line: #afd6ef;
+    --ok: #15803d; --ok-bg: #dcfce7; --ok-ink: #166534;
+    --warn-bg: #fdf1d6; --warn-ink: #7b4f0c;
+    --danger: #b91c1c;
+    --tag-bg: #f3f4f6; --tag-ink: #374151;
+    --logo-bg: transparent; --logo-pad: 0;
+    color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #17191e; --surface: #23262d; --hover: #1e2127; --page: #101216;
+        --line: #30343c; --line-strong: #434852;
+        --ink: #e8eaed; --muted: #aab0ba; --faint: #8b929d;
+        --brand: #8cc4e6; --brand-strong: #b5dbf2; --brand-btn: #2a78a8; --brand-btn-hover: #3187bb;
+        --brand-pale: #17303f; --brand-line: #2c5873;
+        --ok: #4ade80; --ok-bg: #143422; --ok-ink: #86efac;
+        --warn-bg: #3a2c0e; --warn-ink: #fcd34d;
+        --danger: #f87171;
+        --tag-bg: #2b2f37; --tag-ink: #d1d5db;
+        /* Das Logo ist dunkelblau: im dunklen Modus steht es auf einer weißen Kachel. */
+        --logo-bg: #ffffff; --logo-pad: 3px 6px;
+        color-scheme: dark;
+    }
+}
+body {
+    font-family: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px; line-height: 1.35; color: var(--ink); background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+}
+a { color: var(--brand); }
+a:hover { color: var(--brand-strong); }
+input::placeholder, textarea::placeholder { color: var(--faint); }
+/* Sichtbarer Fokus für die Tastaturbedienung */
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offset: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

@@ -30,11 +30,11 @@ async function init() {
     $('btnRevealNewPw').addEventListener('click', () => {
         const f = $('nePassword');
         f.type = f.type === 'password' ? 'text' : 'password';
+        $('btnRevealNewPw').textContent = f.type === 'password' ? 'Zeigen' : 'Verbergen';
     });
 
     // Detail-Panel
     $('btnDetailBack').addEventListener('click', closeDetail);
-    $('btnDetailClose').addEventListener('click', closeDetail);
     $('btnCopyUser').addEventListener('click', () => copySecret($('detailUser').dataset.value || '', 'Benutzername kopiert'));
     $('btnRevealPass').addEventListener('click', toggleRevealPass);
     $('btnCopyPass').addEventListener('click', copyDetailPassword);
@@ -63,8 +63,8 @@ function boot() {
         if (resp?.ok) {
             serverApi = Number(resp.api_version || 0);
             deviceKeys = Number(resp.device_keys || 0);
-            $('hdTitle').textContent = 'OpenNIT Vault';
-            // Untertitel: angemeldeter Nutzer und – zur Orientierung – die Instanz.
+            setStatus('ok', 'Verbunden');
+            // Unter dem Status: angemeldeter Nutzer und – zur Orientierung – die Instanz.
             const parts = [];
             if (resp.user) parts.push(resp.user);
             if (resp.app_name) parts.push(resp.app_name);
@@ -72,14 +72,23 @@ function boot() {
         }
         chrome.runtime.sendMessage({ type: 'GET_LOCK' }, lock => {
             $('btnLock').style.display = lock?.required ? '' : 'none';
+            pinActive = !!lock?.required;
             if (lock?.required && !lock.unlocked) {
                 showLockScreen();
             } else {
                 hideLockScreen();
+                if (resp?.ok) setStatus('ok', pinActive ? 'Entsperrt' : 'Verbunden');
                 reload(true);
             }
         });
     });
+}
+
+// Zustand rechts im Kopf: verbunden/entsperrt (grün), gesperrt (grau), nicht verbunden (rot).
+let pinActive = false;
+function setStatus(kind, text) {
+    $('hdStatus').className = 'hd-status' + (kind === 'ok' ? '' : ' ' + kind);
+    $('hdStatusText').textContent = text;
 }
 
 // ── Lock-Screen ────────────────────────────────────────────────────────────
@@ -92,6 +101,7 @@ function showLockScreen() {
     $('lockMsg').textContent = '';
     $('lockPin').value = '';
     $('lockDevice').style.display = (deviceKeys > 0 && serverApi >= 3) ? '' : 'none';
+    setStatus('locked', 'Gesperrt');
     setTimeout(() => $('lockPin').focus(), 50);
 }
 function hideLockScreen() {
@@ -109,6 +119,7 @@ function submitPin() {
         $('lockSubmit').textContent = 'Entsperren';
         if (resp?.ok) {
             hideLockScreen();
+            setStatus('ok', 'Entsperrt');
             reload(true);
         } else {
             let m = resp?.error || 'PIN falsch.';
@@ -140,7 +151,8 @@ function reload(force, afterLoad) {
         allEntries = resp?.entries ?? null;
         entryIndex = {};
         if (allEntries === null) {
-            $('listWrap').innerHTML = '<div class="error">&#9888; Nicht verbunden.<br>Einstellungen pr&uuml;fen.</div>';
+            setStatus('offline', 'Nicht verbunden');
+            $('listWrap').innerHTML = '<div class="error">Nicht verbunden.<br>Bitte die Einstellungen pr&uuml;fen.</div>';
             return;
         }
         indexEntries(allEntries);
@@ -171,7 +183,7 @@ function loadHealth() {
         if (!r?.ok) return;
         healthMap = r.entries || {};
         document.querySelectorAll('#eList .entry').forEach(row => {
-            const t = row.querySelector('.entry-title');
+            const t = row.querySelector('.entry-tags');
             if (t && !t.querySelector('.entry-warn')) t.insertAdjacentHTML('beforeend', healthBadges(row.dataset.id));
         });
     });
@@ -225,10 +237,10 @@ function indexEntries(list) {
 
 function renderDefault() {
     selIndex = -1;
+    const group = (label, list, cls) => '<div class="section-lbl">' + label + '</div>' +
+        '<div class="group' + (cls ? ' ' + cls : '') + '">' + list.map(e => entryHtml(e)).join('') + '</div>';
     if (pageMatches.length > 0) {
-        $('listWrap').innerHTML =
-            '<div class="section-lbl match">Passend f&uuml;r diese Seite</div>' +
-            '<div class="entries" id="eList">' + pageMatches.map(e => entryHtml(e)).join('') + '</div>';
+        $('listWrap').innerHTML = '<div class="entries" id="eList">' + group('F&uuml;r diese Seite', pageMatches, 'match') + '</div>';
     } else {
         // Ohne Treffer für die Seite: Favoriten und zuletzt verwendete Einträge
         // vor der Gesamtliste (eine Liste für die Tastaturnavigation).
@@ -236,10 +248,10 @@ function renderDefault() {
         const recent = allEntries.filter(e => e.last_used_at && !e.favorite)
             .sort((a, b) => String(b.last_used_at).localeCompare(String(a.last_used_at))).slice(0, 5);
         let html = '';
-        if (favs.length)   html += '<div class="section-lbl">Favoriten</div>' + favs.map(e => entryHtml(e)).join('');
-        if (recent.length) html += '<div class="section-lbl">Zuletzt verwendet</div>' + recent.map(e => entryHtml(e)).join('');
-        html += '<div class="section-lbl">Alle Eintr&auml;ge (' + allEntries.length + ')</div>' +
-            (allEntries.length ? allEntries.map(e => entryHtml(e)).join('') : '<div class="empty">Noch keine Eintr&auml;ge vorhanden.</div>');
+        if (favs.length)   html += group('Favoriten', favs);
+        if (recent.length) html += group('Zuletzt verwendet', recent);
+        html += allEntries.length ? group('Alle Eintr&auml;ge (' + allEntries.length + ')', allEntries)
+                                  : '<div class="empty">Noch keine Eintr&auml;ge vorhanden.</div>';
         $('listWrap').innerHTML = '<div class="entries scrollable" id="eList">' + html + '</div>';
     }
     const el = document.getElementById('eList');
@@ -260,10 +272,10 @@ function onSearch() {
         (e.team_name||'').toLowerCase().includes(q)
     );
 
-    $('listWrap').innerHTML =
-        '<div class="section-lbl">Suche (' + filtered.length + ')</div>' +
-        '<div class="entries scrollable" id="eList">' +
-        (filtered.length ? filtered.map(e => entryHtml(e)).join('') : '<div class="empty">Keine Eintr&auml;ge gefunden.</div>') +
+    $('listWrap').innerHTML = '<div class="entries scrollable" id="eList">' +
+        (filtered.length
+            ? '<div class="section-lbl">Suche (' + filtered.length + ')</div><div class="group">' + filtered.map(e => entryHtml(e)).join('') + '</div>'
+            : '<div class="empty">Keine Eintr&auml;ge gefunden.</div>') +
         '</div>';
 
     const el = document.getElementById('eList');
@@ -471,31 +483,26 @@ function saveNewEntry() {
 }
 
 // ── Liste (Klick öffnet Detailansicht) ─────────────────────────────────────
+// Anfangsbuchstabe für die Kachel eines Eintrags ohne Favicon.
 function monogram(title) {
-    const s = String(title || '?');
-    let h = 0;
-    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
-    const ch = s.charAt(0).toUpperCase().replace(/[&<>]/g, '');
-    return { hue: h, ch: ch };
+    return String(title || '?').charAt(0).toUpperCase().replace(/[&<>]/g, '');
 }
 
 function entryHtml(e) {
-    const userText = esc(e.username) || '<span style="color:#adb5bd;font-style:italic">Kein Benutzername</span>';
-    const m = monogram(e.title);
-    const icon = `<span class="entry-mono" style="display:inline-flex;width:20px;height:20px;border-radius:4px;align-items:center;justify-content:center;font-size:11px;font-weight:700;background:hsl(${m.hue},52%,90%);color:hsl(${m.hue},55%,38%);">${m.ch}</span>`;
-    const totpBadge = (e.has_totp ? '<span class="entry-2fa">2FA</span>' : '') + healthBadges(e.id);
+    const user = e.username
+        ? '<div class="entry-user">' + esc(e.username) + '</div>'
+        : '<div class="entry-user none">Kein Benutzername</div>';
+    const tags = (e.has_totp ? '<span class="entry-2fa">2FA</span>' : '')
+        + (e.team_name ? '<span class="team-badge" title="' + escAttr(e.team_name) + '">' + esc(e.team_name) + '</span>' : '')
+        + healthBadges(e.id);
     return `
-        <div class="entry" data-id="${e.id}" data-domain="${escAttr(e.favicon_domain)}">
-            <div class="entry-icon">${icon}</div>
+        <div class="entry" data-id="${e.id}" data-domain="${escAttr(e.favicon_domain)}" title="${escAttr(String(e.url || '').split('\n')[0])}">
+            <div class="entry-icon">${monogram(e.title)}</div>
             <div class="entry-info">
-                <div class="entry-title">${e.favorite ? '<span class="entry-fav">&#9733;</span>' : ''}${esc(e.title)}${totpBadge}</div>
-                <div class="entry-user">${userText}</div>
-                <div class="entry-meta">
-                    <div class="entry-url">${esc(e.url) || ''}</div>
-                    ${e.team_name ? `<span class="team-badge">${esc(e.team_name)}</span>` : ''}
-                </div>
+                <div class="entry-title">${e.favorite ? '<span class="entry-fav" title="Favorit">&#9733;</span>' : ''}${esc(e.title)}</div>
+                ${user}
             </div>
-            <svg class="entry-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            <div class="entry-tags">${tags}</div>
         </div>
     `;
 }
@@ -544,13 +551,10 @@ function openDetail(id) {
 
     // Icon: Favicon (gecacht) oder Monogramm
     const icon = $('detailIcon');
-    const m = monogram(e.title);
-    icon.style.background = `hsl(${m.hue},52%,90%)`;
-    icon.innerHTML = `<span style="color:hsl(${m.hue},55%,38%);">${m.ch}</span>`;
+    icon.textContent = monogram(e.title);
     if (e.favicon_domain) {
         chrome.runtime.sendMessage({ type: 'GET_FAVICON', id }, resp => {
             if (resp?.dataUrl && detailState && detailState.id === String(id)) {
-                icon.style.background = '#eef0f7';
                 icon.innerHTML = '<img src="' + resp.dataUrl + '" alt="">';
             }
         });
@@ -584,6 +588,7 @@ function openDetail(id) {
     // Passwort (standardmäßig maskiert)
     detailState.revealPass = false;
     $('detailPass').textContent = '••••••••••';
+    $('btnRevealPass').textContent = 'Zeigen';
 
     // Notizen
     const notes = (e.notes || '').trim();
@@ -606,6 +611,7 @@ function openDetail(id) {
     // Favorit (Server ≥ 3)
     const favBtn = $('btnDetailFav');
     favBtn.style.display = serverApi >= 3 ? '' : 'none';
+    $('detailFavLbl').style.display = serverApi >= 3 ? '' : 'none';
     setFavButton(!!e.favorite);
 
     // Gesundheit
@@ -613,7 +619,7 @@ function openDetail(id) {
     const hParts = [];
     if (h?.weak) hParts.push('Schwaches Passwort');
     if (h?.reused > 1) hParts.push('Passwort wird ' + h.reused + '-mal verwendet');
-    $('detailHealth').textContent = hParts.length ? '⚠ ' + hParts.join(' · ') : '';
+    $('detailHealth').textContent = hParts.join(' · ');
     $('detailHealth').style.display = hParts.length ? '' : 'none';
 
     // Ablaufdatum
@@ -657,7 +663,7 @@ function closeDetail() {
 function setFavButton(on) {
     const b = $('btnDetailFav');
     b.classList.toggle('on', on);
-    b.innerHTML = on ? '&#9733;' : '&#9734;';
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
     b.title = on ? 'Favorit entfernen' : 'Als Favorit markieren';
 }
 function toggleDetailFavorite() {
@@ -701,12 +707,13 @@ function loadDetailFields(id) {
             const shown = f.is_secret ? '•'.repeat(Math.min(String(f.value).length || 6, 12)) : f.value;
             row.innerHTML = '<span class="fl-name" title="' + escAttr(f.name) + '">' + esc(f.name) + '</span>'
                 + '<span class="fl-val' + (f.is_secret ? ' mono' : '') + '" id="flv' + i + '">' + esc(shown) + '</span>'
-                + (f.is_secret ? '<button class="field-btn" title="Anzeigen/Verbergen" data-act="reveal"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg></button>' : '')
-                + '<button class="field-btn" title="Kopieren" data-act="copy"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>';
+                + (f.is_secret ? '<button class="field-btn plain" data-act="reveal">Zeigen</button>' : '')
+                + '<button class="field-btn" data-act="copy">Kopieren</button>';
             let revealed = false;
             row.querySelector('[data-act="reveal"]')?.addEventListener('click', () => {
                 revealed = !revealed;
                 row.querySelector('#flv' + i).textContent = revealed ? f.value : shown;
+                row.querySelector('[data-act="reveal"]').textContent = revealed ? 'Verbergen' : 'Zeigen';
             });
             row.querySelector('[data-act="copy"]').addEventListener('click', () => {
                 if (f.is_secret) copySecret(f.value, 'Kopiert'); else copyToClipboard(f.value, 'Kopiert');
@@ -728,10 +735,11 @@ function loadDetailPasskeys(id, writable) {
             const row = document.createElement('div');
             row.className = 'pk-row';
             const who = k.user_display || k.user_name || '';
-            const used = k.last_used_at ? 'zuletzt ' + String(k.last_used_at).slice(0, 10) : 'noch nicht verwendet';
-            row.innerHTML = '<span class="pk-info" title="' + escAttr(k.rp_id + (who ? ' · ' + who : '')) + '">🔑 ' + esc(k.rp_id) + (who ? ' <span class="pk-meta">' + esc(who) + '</span>' : '') + '</span>'
+            const usedAt = k.last_used_at ? new Date(String(k.last_used_at).replace(' ', 'T')) : null;
+            const used = usedAt && !isNaN(usedAt.getTime()) ? 'zuletzt ' + usedAt.toLocaleDateString('de-DE') : 'noch nicht verwendet';
+            row.innerHTML = '<span class="pk-info" title="' + escAttr(k.rp_id + (who ? ' · ' + who : '')) + '">' + esc(k.rp_id) + (who ? ' <span class="pk-meta">' + esc(who) + '</span>' : '') + '</span>'
                 + '<span class="pk-meta">' + esc(used) + '</span>'
-                + (writable ? '<button class="field-btn" title="Passkey löschen" data-act="del"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>' : '');
+                + (writable ? '<button class="field-btn danger" data-act="del">Entfernen</button>' : '');
             row.querySelector('[data-act="del"]')?.addEventListener('click', () => {
                 if (!window.confirm('Passkey für „' + k.rp_id + '" löschen? Die Anmeldung damit ist danach nicht mehr möglich.')) return;
                 chrome.runtime.sendMessage({ type: 'PASSKEY_DELETE', id: k.id }, d => {
@@ -759,6 +767,7 @@ async function toggleRevealPass() {
     if (detailState.revealPass) {
         detailState.revealPass = false;
         pEl.textContent = '••••••••••';
+        $('btnRevealPass').textContent = 'Zeigen';
         return;
     }
     pEl.textContent = '…';
@@ -766,6 +775,7 @@ async function toggleRevealPass() {
     if (!detailState) return;
     detailState.revealPass = true;
     pEl.textContent = pw || '(leer)';
+    $('btnRevealPass').textContent = 'Verbergen';
 }
 
 async function copyDetailPassword() {
@@ -798,7 +808,7 @@ function loadDetailTotp(id) {
         secsEl.textContent = secs + 's';
         if (barEl) {
             barEl.style.width = Math.min(100, Math.round(secs / TOTP_PERIOD * 100)) + '%';
-            barEl.style.background = secs <= 10 ? '#dc3545' : '#34d399';
+            barEl.classList.toggle('low', secs <= 10);
         }
         return secs;
     };
