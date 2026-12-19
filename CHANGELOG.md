@@ -5,7 +5,36 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
 
 ## [Unreleased]
 
+### Hinzugefügt
+- **Ausfüllen mit einem Klick:** Im Popup füllt ein Klick auf einen Eintrag unter „Für diese Seite" die
+  Anmeldung sofort aus. Die Einzelheiten des Eintrags öffnet der Pfeil am Zeilenende.
+- **Hinweis bei gesperrtem Tresor:** In Anmeldefeldern zeigt die Vorschlagsliste „Tresor gesperrt – hier
+  entsperren", statt leer zu bleiben. Ein Klick öffnet das Popup mit dem Sperrschirm; nach dem Entsperren
+  erscheinen die Vorschläge.
+- **Zähler am Symbol:** Am Symbol der Erweiterung steht, wie viele Einträge es für die geöffnete Seite gibt.
+  Bei gesperrtem Tresor bleibt es leer. Abschaltbar in den Einstellungen unter „Anzeige".
+- **Ersteinrichtung im Popup:** Ist die Erweiterung noch nicht verbunden oder die Anmeldung abgelaufen, fragt
+  das Popup direkt nach der Adresse der OpenNIT-Instanz und startet die Anmeldung.
+- **Löschen rückgängig machen:** Nach dem Löschen bietet die Meldung acht Sekunden lang „Rückgängig" an. Die
+  Rückfrage vor dem Löschen entfällt dafür. Benötigt Server-Schnittstelle 4; mit älterem Server fragt der
+  Knopf wie bisher nach, jetzt direkt am Knopf statt in einem Browser-Dialog.
+- **Ablaufdatum und Zusatzfelder bearbeiten:** Beides lässt sich im Formular setzen, ändern und entfernen.
+  Vorhandene Zusatzfelder werden erst auf Wunsch geladen. Benötigt Server-Schnittstelle 4.
+- **Tastatur:** Die Einträge der Liste sind mit Tab erreichbar. Enter führt die Hauptaktion aus (ausfüllen
+  oder öffnen), Umschalt + Enter öffnet immer den Eintrag. Esc geht eine Ebene zurück, statt das Popup zu
+  schließen. Im geöffneten Eintrag kopieren U, P und T Benutzername, Passwort und 2FA-Code.
+
 ### Geändert
+- **Formular mit Beschriftungen:** Beim Anlegen und Bearbeiten steht über jedem Feld, was hineingehört,
+  statt nur als Platzhalter im Feld. Der Speichern-Knopf bleibt unten sichtbar.
+- **Fußzeile nur in der Liste:** „Neuer Eintrag", „Sperren" und „Einstellungen" erscheinen nicht mehr auf dem
+  Sperrschirm, im Formular und im geöffneten Eintrag. Der Sperrschirm hat einen eigenen Weg in die
+  Einstellungen.
+- **Ausfüllen auf fremder Seite:** Passt die Seite nicht zur Adresse des Eintrags, erscheint die Warnung im
+  Eintrag und der Knopf verlangt einen zweiten Klick („Trotzdem hier ausfüllen"), statt einen Browser-Dialog
+  zu öffnen. Dasselbe gilt für das Entfernen eines Passkeys.
+- Ohne Verbindung zum Server bietet das Popup „Erneut versuchen" und den Weg in die Einstellungen an.
+- Die Einstellungen sprechen durchgehend per Du.
 - **Neues, ruhigeres Erscheinungsbild:** Popup, Einstellungen, Entsperr-Fenster und alle Elemente auf der
   Webseite (Vorschlagsliste, Speichern-Hinweis, Passkey-Dialoge) sind neu gestaltet. Heller Kopf mit dem
   OpenNIT-Logo, Einträge in ruhigen Gruppen, beschriftete Knöpfe („Kopieren", „Zeigen") statt Symbolen,
@@ -17,10 +46,15 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
   gesperrt oder nicht verbunden ist.
 - Die Liste zeigt je Eintrag Titel und Benutzername; die Adresse erscheint als Tooltip und bleibt
   durchsuchbar. Marken (2FA, Team, Passwort-Gesundheit) stehen rechts in der Zeile.
-- Die Einstellungen melden den Server-Stand jetzt gegen die Schnittstelle 3 und nennen, was mit einem
+- Die Einstellungen melden den Server-Stand jetzt gegen die Schnittstelle 4 und nennen, was mit einem
   älteren Server fehlt.
 
 ### Behoben
+- **Ablageort beim Anlegen:** Die Auswahl von Ordner oder Team im Formular war unsichtbar, neue Einträge
+  landeten deshalb immer im persönlichen Tresor. Die Auswahl erscheint wieder, beim Bearbeiten als Ordnerwahl.
+- **Enter in der Vorschlagsliste:** Ein mit den Pfeiltasten markierter Vorschlag ließ sich nicht mit Enter
+  übernehmen.
+- Das Kopieren eines nicht geheimen Zusatzfelds im Eintrag schlug fehl.
 - **Lesbarkeit:** Graue Hinweistexte und Adressen waren zu kontrastarm; alle Texte erfüllen jetzt den
   üblichen Mindestkontrast. Bei Tastaturbedienung ist der Fokus überall sichtbar.
 - Die Einstellungsseite ordnete „Entsperren mit dem Gerät" und das Tastenkürzel in die Knopfzeile der

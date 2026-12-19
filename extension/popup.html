@@ -29,7 +29,8 @@ body { width: 360px; }
 /* ── Liste ──────────────────────────────────────────────── */
 .entries { padding: 0 14px 14px; overflow-y: auto; }
 .entries.scrollable { max-height: 372px; }
-.section-lbl { padding: 12px 0 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.section-lbl { padding: 12px 0 6px; font-size: 12px; font-weight: 500; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+.section-hint { font-weight: 400; color: var(--faint); }
 .group { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .group.match { border-color: var(--brand-line); background: var(--brand-pale); }
 .entry { padding: 10px 12px; display: flex; align-items: center; gap: 11px; cursor: pointer; }
@@ -37,6 +38,10 @@ body { width: 360px; }
 .entry:hover { background: var(--hover); }
 .group.match .entry:hover { background: transparent; }
 .entry.kbd-sel { box-shadow: inset 0 0 0 2px var(--brand); border-radius: 7px; }
+.entry:focus-visible { outline-offset: -2px; border-radius: 7px; }
+.entry.busy { opacity: .55; pointer-events: none; }
+.entry-more { width: 28px; height: 28px; margin-right: -4px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 0; }
+.entry-more:hover { background: var(--bg); border-color: var(--line-strong); color: var(--brand); }
 .entry-icon {
     width: 32px; height: 32px; border-radius: 8px; background: var(--surface); color: var(--tag-ink);
     display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; flex-shrink: 0; overflow: hidden;
@@ -54,10 +59,11 @@ body { width: 360px; }
 .team-badge { background: var(--tag-bg); color: var(--tag-ink); max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
 .entry-warn { background: var(--warn-bg); color: var(--warn-ink); }
 .empty { padding: 26px 18px; text-align: center; color: var(--muted); line-height: 1.6; font-size: 12.5px; }
-.error { padding: 18px 14px; text-align: center; color: var(--danger); font-size: 12.5px; line-height: 1.6; }
+.error { padding: 22px 14px; text-align: center; color: var(--danger); font-size: 12.5px; line-height: 1.6; }
+.error-actions { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
 
 /* ── Kopf der Unteransichten ────────────────────────────── */
-#newEntryPanel, #detailPanel, #lockScreen { display: none; }
+#newEntryPanel, #detailPanel, #lockScreen, #setupPanel { display: none; }
 .panel-hd { padding: 10px 14px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); min-height: 51px; }
 .panel-hd-title { flex: 1; font-size: 14px; font-weight: 600; }
 .panel-back, .panel-close { background: none; border: 0; color: var(--brand); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; padding: 4px 2px; display: inline-flex; align-items: center; gap: 4px; }
@@ -68,7 +74,19 @@ body { width: 360px; }
 .fav-btn.on svg { fill: currentColor; }
 
 /* ── Anlegen / Bearbeiten ───────────────────────────────── */
-.panel-body { padding: 14px; display: flex; flex-direction: column; gap: 9px; }
+.panel-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 11px; max-height: 400px; overflow-y: auto; }
+.panel-ft { padding: 10px 14px 12px; border-top: 1px solid var(--line); }
+.f { display: flex; flex-direction: column; gap: 4px; }
+.f-lbl { font-size: 12px; font-weight: 500; color: var(--muted); }
+.f-hint { font-size: 11.5px; color: var(--faint); }
+.cf-list { display: flex; flex-direction: column; gap: 8px; }
+.cf-row { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.cf-inputs { display: flex; gap: 6px; }
+.cf-inputs .cf-name { flex: 2; min-width: 0; }
+.cf-inputs .cf-val { flex: 3; min-width: 0; }
+.cf-opts { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); }
+.cf-opts label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.link-btn.danger { color: var(--danger); }
 .panel-input { width: 100%; padding: 9px 12px; border: 1px solid transparent; border-radius: 8px; font: inherit; color: var(--ink); background: var(--surface); }
 select.panel-input { cursor: pointer; }
 .panel-save, .detail-fill, .lock-btn, .ft-primary {
@@ -77,16 +95,15 @@ select.panel-input { cursor: pointer; }
 }
 .panel-save:hover, .detail-fill:hover, .lock-btn:hover, .ft-primary:hover { background: var(--brand-btn-hover); }
 .panel-save:disabled, .detail-fill:disabled, .lock-btn:disabled { opacity: .55; cursor: default; }
-.panel-msg { font-size: 12px; color: var(--danger); min-height: 15px; }
+.panel-msg { font-size: 12px; color: var(--danger); min-height: 15px; margin-top: 6px; }
 .ne-pass-row { display: flex; gap: 6px; align-items: center; }
 .ne-pass-row .panel-input { flex: 1; }
 .ne-icon-btn { flex-shrink: 0; height: 37px; padding: 0 10px; border: 1px solid var(--line-strong); background: var(--bg); border-radius: 8px; cursor: pointer; color: var(--tag-ink); font: inherit; font-size: 12px; font-weight: 500; }
 .ne-icon-btn:hover { background: var(--hover); }
-.gen-opts, .ne-totp-clear { display: flex; align-items: center; gap: 14px; margin: -2px 0 2px; font-size: 12px; color: var(--muted); }
+.gen-opts, .ne-totp-clear { display: flex; align-items: center; gap: 14px; margin: 2px 0 0; font-size: 12px; color: var(--muted); }
 .ne-totp-clear { display: none; gap: 6px; cursor: pointer; }
 .gen-opt { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
 .gen-select { border: 1px solid var(--line-strong); border-radius: 6px; padding: 2px 4px; font: inherit; font-size: 12px; background: var(--bg); color: var(--ink); cursor: pointer; }
-#neTarget { display: none; }
 
 /* ── Eintrag ────────────────────────────────────────────── */
 .detail-body { padding: 14px; }
@@ -124,6 +141,12 @@ select.panel-input { cursor: pointer; }
 .link-btn { background: none; border: 0; color: var(--brand); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; padding: 0; text-decoration: underline; }
 .field-notes { white-space: pre-wrap; word-break: break-word; max-height: 90px; overflow-y: auto; }
 .detail-fill { margin-top: 12px; }
+.detail-fill.warn, .detail-fill.warn:hover { background: var(--warn-ink); color: var(--bg); }
+.detail-fill-warn { display: none; margin-top: 10px; padding: 9px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn-ink); font-size: 12.5px; }
+.detail-keys { margin-top: 10px; font-size: 11.5px; color: var(--faint); text-align: center; white-space: nowrap; }
+.detail-keys kbd { font: inherit; font-weight: 600; color: var(--muted); border: 1px solid var(--line-strong); border-radius: 4px; padding: 0 4px; }
+.detail-action.confirm { background: var(--danger); border-color: var(--danger); color: #fff; }
+.field-btn.confirm { background: var(--danger); border-color: var(--danger); color: #fff; }
 .detail-actions { display: flex; gap: 8px; margin-top: 8px; }
 .detail-action { flex: 1; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 10px; font: inherit; font-weight: 500; color: var(--tag-ink); cursor: pointer; }
 .detail-action.danger { color: var(--danger); }
@@ -141,6 +164,15 @@ select.panel-input { cursor: pointer; }
 .lock-btn.secondary { background: var(--bg); color: var(--brand); border: 1px solid var(--line-strong); margin-top: 8px; }
 .lock-btn.secondary:hover { background: var(--hover); }
 .lock-msg { font-size: 12px; color: var(--danger); min-height: 15px; margin-top: 9px; }
+.lock-links { margin-top: 6px; }
+.link-btn.quiet { color: var(--muted); text-decoration: none; font-weight: 400; }
+.link-btn.quiet:hover { color: var(--brand); text-decoration: underline; }
+
+/* ── Ersteinrichtung ────────────────────────────────────── */
+.setup-body { padding: 22px 18px 18px; display: flex; flex-direction: column; gap: 10px; }
+.setup-title { font-size: 16px; font-weight: 600; }
+.setup-sub { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin-bottom: 4px; }
+.setup-foot { display: flex; justify-content: center; margin-top: 2px; }
 
 /* ── Fuß ────────────────────────────────────────────────── */
 .ft { padding: 10px 14px; border-top: 1px solid var(--line); display: flex; gap: 6px; }
@@ -150,8 +182,14 @@ select.panel-input { cursor: pointer; }
 .ft-btn.ft-icon { padding: 8px 10px; }
 
 /* ── Meldung, Ladeanzeige ───────────────────────────────── */
-.toast { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); background: #111827; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 330px; text-align: center; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+.toast { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); background: #111827; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 330px; width: max-content; text-align: center; box-shadow: 0 6px 20px rgba(0,0,0,.25); display: flex; align-items: center; gap: 12px; }
 .toast.show { opacity: 1; }
+.toast.show.has-action { pointer-events: auto; }
+.toast-action { background: none; border: 1px solid rgba(255,255,255,.45); border-radius: 6px; color: #fff; font: inherit; font-weight: 600; padding: 3px 9px; cursor: pointer; white-space: nowrap; }
+.toast-action:hover { background: rgba(255,255,255,.14); }
+.toast-action:focus-visible { outline-color: #fff; }
+/* Als eigenes Fenster (Rückfall, wenn sich das Popup nicht öffnen lässt) */
+body.standalone { width: auto; min-width: 360px; }
 .spin { display: inline-block; width: 18px; height: 18px; border: 2.5px solid var(--line); border-top-color: var(--brand); border-radius: 50%; animation: sp .7s linear infinite; margin: auto; }
 @keyframes sp { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } .totp-bar-fill { transition: none; } }
@@ -170,7 +208,7 @@ select.panel-input { cursor: pointer; }
 </div>
 
 <!-- Suche -->
-<div class="search-wrap">
+<div class="search-wrap" id="searchWrap">
     <input class="search-input" id="search" type="text" placeholder="Suchen" aria-label="Einträge suchen" autocomplete="off">
 </div>
 
@@ -184,33 +222,72 @@ select.panel-input { cursor: pointer; }
         <button class="panel-close" id="btnCloseNew">Abbrechen</button>
     </div>
     <div class="panel-body">
-        <input class="panel-input" id="neTitle"    type="text"     placeholder="Titel *" aria-label="Titel" autocomplete="off">
-        <select class="panel-input" id="neTarget" title="Ablegen in" aria-label="Ablegen in"></select>
-        <input class="panel-input" id="neUsername" type="text"     placeholder="Benutzername" aria-label="Benutzername" autocomplete="off">
-        <div class="ne-pass-row">
-            <input class="panel-input" id="nePassword" type="password" placeholder="Passwort" aria-label="Passwort" autocomplete="new-password">
-            <button class="ne-icon-btn" id="btnRevealNewPw" type="button">Zeigen</button>
-            <button class="ne-icon-btn" id="btnGenPw" type="button" title="Sicheres Passwort erzeugen">Erzeugen</button>
+        <div class="f">
+            <label class="f-lbl" for="neTitle">Titel</label>
+            <input class="panel-input" id="neTitle" type="text" autocomplete="off" required>
         </div>
-        <div class="gen-opts">
-            <label class="gen-opt" for="genLen">L&auml;nge
-                <select class="gen-select" id="genLen">
-                    <option>12</option>
-                    <option>16</option>
-                    <option selected>20</option>
-                    <option>24</option>
-                    <option>32</option>
-                    <option>48</option>
-                </select>
-            </label>
-            <label class="gen-opt"><input type="checkbox" id="genSymbols" checked> Sonderzeichen</label>
+        <div class="f" id="neTargetBox" style="display:none;">
+            <label class="f-lbl" for="neTarget" id="neTargetLbl">Ablegen in</label>
+            <select class="panel-input" id="neTarget"></select>
         </div>
-        <textarea class="panel-input" id="neUrl" placeholder="Adresse(n) – eine je Zeile" aria-label="Adressen" rows="1" style="resize:vertical;min-height:37px;"></textarea>
-        <input class="panel-input" id="neTotp"     type="text"     placeholder="2FA-Secret (Base32 oder otpauth://-Link)" aria-label="2FA-Secret" autocomplete="off" spellcheck="false">
-        <label class="ne-totp-clear" id="neTotpClearRow"><input type="checkbox" id="neTotpClear"> Hinterlegtes 2FA-Secret entfernen</label>
-        <textarea class="panel-input" id="neNotes" placeholder="Notizen" aria-label="Notizen" rows="2" style="resize:vertical;"></textarea>
+        <div class="f">
+            <label class="f-lbl" for="neUsername">Benutzername</label>
+            <input class="panel-input" id="neUsername" type="text" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="f">
+            <label class="f-lbl" for="nePassword">Passwort</label>
+            <div class="ne-pass-row">
+                <input class="panel-input" id="nePassword" type="password" autocomplete="new-password">
+                <button class="ne-icon-btn" id="btnRevealNewPw" type="button">Zeigen</button>
+                <button class="ne-icon-btn" id="btnGenPw" type="button" title="Sicheres Passwort erzeugen">Erzeugen</button>
+            </div>
+            <span class="f-hint" id="nePasswordHint" style="display:none;">Leer lassen, um das Passwort zu behalten.</span>
+            <div class="gen-opts">
+                <label class="gen-opt" for="genLen">L&auml;nge
+                    <select class="gen-select" id="genLen">
+                        <option>12</option>
+                        <option>16</option>
+                        <option selected>20</option>
+                        <option>24</option>
+                        <option>32</option>
+                        <option>48</option>
+                    </select>
+                </label>
+                <label class="gen-opt"><input type="checkbox" id="genSymbols" checked> Sonderzeichen</label>
+            </div>
+        </div>
+        <div class="f">
+            <label class="f-lbl" for="neUrl">Adressen</label>
+            <textarea class="panel-input" id="neUrl" rows="1" spellcheck="false" style="resize:vertical;min-height:37px;"></textarea>
+            <span class="f-hint">Eine Adresse je Zeile. Auf diesen Seiten wird der Eintrag vorgeschlagen.</span>
+        </div>
+        <div class="f">
+            <label class="f-lbl" for="neTotp">2FA-Secret</label>
+            <input class="panel-input" id="neTotp" type="text" autocomplete="off" spellcheck="false">
+            <span class="f-hint" id="neTotpHint">Base32-Schl&uuml;ssel oder otpauth://-Link.</span>
+            <label class="ne-totp-clear" id="neTotpClearRow"><input type="checkbox" id="neTotpClear"> Hinterlegtes 2FA-Secret entfernen</label>
+        </div>
+        <div class="f" id="neExpiresBox" style="display:none;">
+            <label class="f-lbl" for="neExpires">Ablaufdatum</label>
+            <input class="panel-input" id="neExpires" type="date">
+            <span class="f-hint">Leer lassen, wenn der Zugang nicht abl&auml;uft.</span>
+        </div>
+        <div class="f" id="neFieldsBox" style="display:none;">
+            <span class="f-lbl">Zusatzfelder</span>
+            <div class="cf-list" id="neFieldsList"></div>
+            <div>
+                <button class="link-btn" id="btnLoadEditFields" type="button" style="display:none;"></button>
+                <button class="link-btn" id="btnAddField" type="button">Feld hinzuf&uuml;gen</button>
+            </div>
+        </div>
+        <div class="f">
+            <label class="f-lbl" for="neNotes">Notizen</label>
+            <textarea class="panel-input" id="neNotes" rows="2" style="resize:vertical;"></textarea>
+        </div>
+    </div>
+    <div class="panel-ft">
         <button class="panel-save" id="btnSaveNew">Speichern</button>
-        <div class="panel-msg" id="newEntryMsg"></div>
+        <div class="panel-msg" id="newEntryMsg" role="alert"></div>
     </div>
 </div>
 
@@ -291,12 +368,14 @@ select.panel-input { cursor: pointer; }
         </div>
         </div>
 
+        <div class="detail-fill-warn" id="detailFillWarn" role="alert"></div>
         <button class="detail-fill" id="btnDetailFill">Auf dieser Seite ausf&uuml;llen</button>
         <div class="detail-readonly" id="detailReadonly">Nur Leserecht im Team &ndash; Bearbeiten und L&ouml;schen sind nicht m&ouml;glich.</div>
         <div class="detail-actions" id="detailActions">
             <button class="detail-action" id="btnDetailEdit">Bearbeiten</button>
             <button class="detail-action danger" id="btnDetailDelete">L&ouml;schen</button>
         </div>
+        <div class="detail-keys" id="detailKeys"><kbd>U</kbd> Benutzer &middot; <kbd>P</kbd> Passwort<span id="detailKeysTotp"> &middot; <kbd>T</kbd> 2FA</span> &middot; <kbd>Esc</kbd> zur&uuml;ck</div>
     </div>
 </div>
 
@@ -311,12 +390,28 @@ select.panel-input { cursor: pointer; }
         <input class="lock-input" id="lockPin" type="password" inputmode="numeric" placeholder="PIN" aria-label="Tresor-PIN" autocomplete="off">
         <button class="lock-btn" id="lockSubmit">Entsperren</button>
         <button class="lock-btn secondary" id="lockDevice" style="display:none;">Mit Ger&auml;t entsperren</button>
-        <div class="lock-msg" id="lockMsg"></div>
+        <div class="lock-msg" id="lockMsg" role="alert"></div>
+        <div class="lock-links"><button class="link-btn quiet" id="btnLockOptions">Einstellungen</button></div>
+    </div>
+</div>
+
+<!-- Ersteinrichtung: noch nicht verbunden oder Anmeldung abgelaufen -->
+<div id="setupPanel">
+    <div class="setup-body">
+        <div class="setup-title">Mit OpenNIT verbinden</div>
+        <div class="setup-sub" id="setupSub">Trag die Adresse deiner OpenNIT-Instanz ein und melde dich an. Danach stehen deine Zugangsdaten hier bereit.</div>
+        <div class="f">
+            <label class="f-lbl" for="setupUrl">Adresse der OpenNIT-Instanz</label>
+            <input class="panel-input" id="setupUrl" type="url" placeholder="https://opennit.example.de" autocomplete="off" spellcheck="false">
+        </div>
+        <button class="panel-save" id="btnSetupLogin">Mit OpenNIT anmelden</button>
+        <div class="panel-msg" id="setupMsg" role="alert"></div>
+        <div class="setup-foot"><button class="link-btn quiet" id="btnSetupOptions">Alle Einstellungen</button></div>
     </div>
 </div>
 
 <!-- Fuß -->
-<div class="ft">
+<div class="ft" id="footer">
     <button class="ft-primary" id="btnNew">Neuer Eintrag</button>
     <button class="ft-btn" id="btnLock" style="display:none;">Sperren</button>
     <button class="ft-btn" id="btnOptions">Einstellungen</button>
@@ -325,7 +420,7 @@ select.panel-input { cursor: pointer; }
     </a>
 </div>
 
-<div class="toast" id="toast" role="status"></div>
+<div class="toast" id="toast" role="status"><span id="toastText"></span><button class="toast-action" id="toastAction" type="button" style="display:none;"></button></div>
 <script src="urlmatch.js"></script>
 <script src="generator.js"></script>
 <script src="popup.js"></script>

@@ -85,7 +85,7 @@ select.form-control { cursor: pointer; }
         <div class="card-body">
             <div class="form-group">
                 <label class="control-label" for="serverUrl">Adresse der OpenNIT-Instanz</label>
-                <input type="url" class="form-control" id="serverUrl" placeholder="https://ihre-opennit.firma.de" value="">
+                <input type="url" class="form-control" id="serverUrl" placeholder="https://opennit.example.de" value="">
                 <span class="form-text">Nur <code>https://</code>, ohne abschlie&szlig;enden Schr&auml;gstrich.</span>
             </div>
             <div class="btn-row">
@@ -97,6 +97,7 @@ select.form-control { cursor: pointer; }
             </div>
             <span class="form-text">Die Anmeldung erfolgt wie an OpenNIT (lokal + 2FA / Microsoft 365 / Keycloak). Der Zugang wird automatisch erneuert und l&auml;sst sich jederzeit im Vault widerrufen.</span>
             <div id="statusMsg"></div>
+            <div id="loginDone" class="note ok" style="display:none;">Angemeldet. Du kannst diesen Tab schlie&szlig;en und die Erweiterung &uuml;ber ihr Symbol in der Browserleiste &ouml;ffnen.</div>
             <div id="serverCompat" class="note"></div>
         </div>
     </section>
@@ -142,9 +143,19 @@ select.form-control { cursor: pointer; }
     </section>
 
     <section class="card">
+        <div class="card-header"><h2>Anzeige</h2></div>
+        <div class="card-body">
+            <div class="form-group">
+                <label class="control-label check"><input type="checkbox" id="showBadge" checked> Anzahl passender Eintr&auml;ge am Symbol zeigen</label>
+                <span class="form-text">Am Symbol der Erweiterung steht, wie viele Eintr&auml;ge es f&uuml;r die ge&ouml;ffnete Seite gibt. Bei gesperrtem Tresor bleibt das Symbol leer.</span>
+            </div>
+        </div>
+    </section>
+
+    <section class="card">
         <div class="card-header"><h2>Tastenk&uuml;rzel</h2></div>
         <div class="card-body">
-            <span class="form-text">Anmeldung ausf&uuml;llen: <code id="shortcutKey">Strg + Umschalt + L</code>. Passt genau ein Eintrag zur Seite, wird er sofort ausgef&uuml;llt, sonst &ouml;ffnet sich das Popup. &Auml;ndern unter <a href="chrome://extensions/shortcuts" id="shortcutLink">chrome://extensions/shortcuts</a>.</span>
+            <span class="form-text">Anmeldung ausf&uuml;llen: <code id="shortcutKey">Strg + Umschalt + L</code>. Passt genau ein Eintrag zur Seite, wird er sofort ausgef&uuml;llt, sonst &ouml;ffnet sich das Popup. Im Popup w&auml;hlen die Pfeiltasten einen Eintrag, <code>Enter</code> f&uuml;llt ihn aus oder &ouml;ffnet ihn, <code>Esc</code> geht zur&uuml;ck. Im ge&ouml;ffneten Eintrag kopieren <code>U</code>, <code>P</code> und <code>T</code> Benutzername, Passwort und 2FA-Code. Das K&uuml;rzel &auml;ndern unter <a href="chrome://extensions/shortcuts" id="shortcutLink">chrome://extensions/shortcuts</a>.</span>
         </div>
     </section>
 
@@ -152,7 +163,7 @@ select.form-control { cursor: pointer; }
         <div class="card-header"><h2>Einrichtung in vier Schritten</h2></div>
         <div class="card-body">
             <ol class="steps-list">
-                <li>Oben die Adresse Ihrer OpenNIT-Instanz eintragen.</li>
+                <li>Oben die Adresse deiner OpenNIT-Instanz eintragen.</li>
                 <li>Auf &bdquo;Mit OpenNIT anmelden&ldquo; klicken und wie gewohnt anmelden.</li>
                 <li>Den Zugriff auf den Passwort-Vault best&auml;tigen. Die Erweiterung ist damit verbunden.</li>
                 <li>Auf einer Webseite in ein Anmeldefeld klicken. Die Vorschl&auml;ge aus dem Tresor erscheinen von selbst.</li>

@@ -18,7 +18,8 @@ deiner selbst gehosteten OpenNIT-Instanz und bietet:
 
 - 🔎 **Sofortsuche** über alle persönlichen und Team-Tresore
 - ⌨️ **Autofill** von Benutzername, Passwort und **2FA/TOTP-Codes** – auch auf mehrstufigen Login-Seiten
-- 💡 **Vorschläge direkt im Eingabefeld** (passend zur aufgerufenen Website)
+- 💡 **Vorschläge direkt im Eingabefeld** (passend zur aufgerufenen Website), bei gesperrtem Tresor mit Hinweis zum Entsperren
+- 👆 **Ausfüllen mit einem Klick** im Popup, Zähler am Symbol für die Einträge der geöffneten Seite
 - 👁️ **Detailansicht** mit Anzeigen/Kopieren von Zugangsdaten und 2FA-Code mit Countdown
 - 🔐 **2FA-Secret hinterlegen** – Base32-Secret oder `otpauth://`-Link beim Anlegen/Bearbeiten eintragen
 - 🗝️ **Passkeys aus dem Tresor** – Anmelden und Registrieren mit Passkeys, die in OpenNIT liegen (persönlich oder im Team); der private Schlüssel bleibt auf dem Server
@@ -30,7 +31,7 @@ deiner selbst gehosteten OpenNIT-Instanz und bietet:
 - 🎲 **Starkes Passwort** direkt auf Registrierungsseiten, ⭐ Favoriten und „zuletzt verwendet", Kontextmenü zum Einfügen, dunkler Modus auch auf der Seite
 - ➕ **Neue Einträge anlegen** inkl. **Passwort-Generator**
 - 🔒 **PIN-Sperre** mit demselben PIN wie der Web-Tresor (Dauer frei wählbar, bis „bis Browser schließt")
-- ✏️ **Anlegen, Bearbeiten und Löschen** von Einträgen direkt im Popup
+- ✏️ **Anlegen, Bearbeiten und Löschen** von Einträgen direkt im Popup, samt Ablaufdatum und Zusatzfeldern; Löschen lässt sich rückgängig machen
 - 🧹 **Zwischenablage-Auto-Clear** nach dem Kopieren von Geheimnissen
 - 📋 **2FA-Code bereitgelegt:** nach dem Ausfüllen landet beim nächsten 2FA-Feld – auch auf einer
   Folgeseite – automatisch ein frischer Code in der Zwischenablage (Strg + V genügt)

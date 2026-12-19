@@ -33,6 +33,7 @@ FUNKTIONEN
 • Autofill von Benutzername, Passwort und 2FA-/TOTP-Codes – auch bei mehrstufigen Logins
 • Passkeys aus dem Tresor: anmelden und registrieren, persönlich oder im Team; der private Schlüssel bleibt auf deinem Server
 • Vorschläge direkt im Eingabefeld, passend zur aufgerufenen Website
+• Ausfüllen mit einem Klick im Popup, Zähler am Symbol für die Einträge der geöffneten Seite
 • „Passwort speichern?" und „Passwort aktualisieren?" nach dem Anmelden, mit Ablage in Ordner oder Team
 • Starkes Passwort direkt auf Registrierungsseiten erzeugen
 • Sofortsuche über persönliche und Team-Tresore, Favoriten und zuletzt verwendete Einträge
@@ -63,6 +64,7 @@ FEATURES
 • Autofill for username, password and 2FA/TOTP codes, incl. multi-step logins
 • Passkeys from your vault: sign in and register, personal or shared with a team; the private key never leaves your server
 • In-field suggestions matching the current website
+• One-click fill from the popup, toolbar badge with the number of entries for the current page
 • "Save password?" and "Update password?" after signing in, with a choice of folder or team
 • Generate a strong password right on sign-up pages
 • Instant search across personal and team vaults, favourites and recently used entries

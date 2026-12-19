@@ -8,10 +8,21 @@ document.addEventListener('DOMContentLoaded', () => {
     if (navigator.platform && /mac/i.test(navigator.platform) && $('shortcutKey')) $('shortcutKey').textContent = '⌘ + Umschalt + L';
 });
 
+// Vom Popup zur Anmeldung hierher geschickt (Ersteinrichtung)?
+const autoLogin = new URLSearchParams(location.search).get('login') === '1';
+if (autoLogin) history.replaceState(null, '', location.pathname);
+
 // Gespeicherte Werte laden (überschreibt das vorausgefüllte Feld nur wenn bereits gespeichert)
 chrome.storage.local.get(['serverUrl'], cfg => {
     if (cfg.serverUrl) $('serverUrl').value = cfg.serverUrl;
+    // Aus dem Popup heraus geöffnet (Ersteinrichtung): Die Adresse steht schon da,
+    // die Anmeldung beginnt ohne weiteren Klick.
+    if (autoLogin && cfg.serverUrl) loginWithSso();
 });
+
+// Zähler am Symbol: wirkt sofort, ohne Speichern-Knopf.
+chrome.storage.local.get(['showBadge'], cfg => { $('showBadge').checked = cfg.showBadge !== false; });
+$('showBadge').addEventListener('change', () => chrome.storage.local.set({ showBadge: $('showBadge').checked }));
 
 // Sicherheits-Einstellungen laden
 chrome.storage.local.get(['lockDuration', 'clipClear', 'totpAutoCopy'], cfg => {
@@ -121,6 +132,7 @@ async function loginWithSso() {
             await ssoSet('session', { accessToken: data.access_token, accessExpiresAt: Date.now() + (data.expires_in || 0) * 1000 });
             chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' });
             ssoMsg('Angemeldet.', true);
+            if (autoLogin) $('loginDone').style.display = 'block';
             reflectAuthState();
             loadConnStatus();
         } catch (e) { ssoMsg('Verbindungsfehler: ' + e.message, false); }
@@ -262,7 +274,7 @@ async function registerDeviceKey() {
 
 // Der Server nennt den Stand seiner Schnittstelle. Fehlt er oder ist er zu
 // alt, sagt die Seite, welche Funktionen deshalb verborgen bleiben.
-const REQUIRED_API = 3;
+const REQUIRED_API = 4;
 function showServerCompat(v) {
     const el = $('serverCompat');
     if (!el) return;
@@ -274,9 +286,12 @@ function showServerCompat(v) {
     }
     el.className = 'note warn';
     el.textContent = 'Server-Schnittstelle zu alt (Stand ' + v + ', benötigt ' + REQUIRED_API + '). Ohne Server-Update fehlen: '
-        + (v >= 2 ? 'Favoriten, „zuletzt verwendet" und das Entsperren mit dem Gerät.'
+        + (v >= 3 ? 'Löschen rückgängig machen sowie Ablaufdatum und Zusatzfelder bearbeiten.'
+         : v >= 2 ? 'Favoriten, „zuletzt verwendet", das Entsperren mit dem Gerät, Löschen rückgängig machen sowie '
+                    + 'Ablaufdatum und Zusatzfelder bearbeiten.'
                   : 'Team-/Ordnerwahl beim Anlegen, Zusatzfelder, Passwort-Gesundheit, „Passwort aktualisieren?", Passkeys, '
-                    + 'Favoriten und das Entsperren mit dem Gerät. Ein eingetragenes 2FA-Secret wird von älteren Servern verworfen.');
+                    + 'Favoriten, das Entsperren mit dem Gerät und Löschen rückgängig machen. Ein eingetragenes 2FA-Secret '
+                    + 'wird von älteren Servern verworfen.');
 }
 
 $('btnSso').addEventListener('click', loginWithSso);

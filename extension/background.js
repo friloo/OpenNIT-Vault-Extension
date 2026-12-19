@@ -100,10 +100,21 @@ async function isUnlocked() {
 async function setUnlockedLocal(dur) {
     const unlock = (String(dur) === 'session') ? { sticky: true } : { until: Date.now() + durationSecs(dur) * 1000 };
     await chrome.storage.session.set({ unlock });
-    setTimeout(refreshMenuForActiveTab, 50);
+    setTimeout(refreshTabUi, 50);
+    notifyUnlocked();
+}
+// Seiten, die gerade den Hinweis „Tresor gesperrt" zeigen, laden ihre Vorschläge neu.
+async function notifyUnlocked() {
+    try {
+        const tabs = await chrome.tabs.query({ active: true });
+        tabs.forEach(t => {
+            if (!t.id || !/^https?:/i.test(t.url || '')) return;
+            try { chrome.tabs.sendMessage(t.id, { type: 'VAULT_UNLOCKED' }, () => { void chrome.runtime.lastError; }); } catch (e) { /* ignore */ }
+        });
+    } catch (e) { /* ignore */ }
 }
 async function clearUnlocked() {
-    setTimeout(refreshMenuForActiveTab, 50);
+    setTimeout(refreshTabUi, 50);
     await chrome.storage.session.remove('unlock');
     await chrome.storage.local.remove('__armedTotp');
     clearPendingFills();
@@ -115,6 +126,7 @@ async function onServerLocked() {
     await chrome.storage.local.remove('__armedTotp');
     clearPendingFills();
     cachedEntries = null; cacheTime = 0;
+    setTimeout(refreshTabUi, 50);
 }
 async function doUnlock(pin) {
     const s = await lockSettings();
@@ -192,16 +204,30 @@ async function createEntry(fields) {
     if (fields?.totp) body.append('totp', fields.totp);
     if (fields?.team_id) body.append('team_id', String(fields.team_id));
     if (fields?.folder_id) body.append('folder_id', String(fields.folder_id));
+    appendExtras(body, fields);
     return writeEntry('/api/vault/extension/entries', body.toString());
+}
+
+// Ablaufdatum und Zusatzfelder (Server ≥ 4). Beide werden nur gesendet, wenn das
+// Popup sie mitgibt: ein fehlender Wert lässt den Stand auf dem Server unberührt,
+// ein leeres Ablaufdatum entfernt es, eine Feldliste ersetzt die bisherigen Felder.
+function appendExtras(body, fields) {
+    if (typeof fields?.expires_at === 'string') body.append('expires_at', fields.expires_at);
+    if (Array.isArray(fields?.fields)) {
+        body.append('fields', JSON.stringify(fields.fields.map(f => ({
+            name: String(f.name || ''), value: String(f.value || ''), is_secret: !!f.is_secret,
+        }))));
+    }
 }
 
 /**
  * Ändert einen bestehenden Eintrag. Ein leeres Passwortfeld lässt das gespeicherte
- * Passwort unangetastet; Ordner und Ablaufdatum bleiben serverseitig erhalten.
+ * Passwort unangetastet; Ordner, Ablaufdatum und Zusatzfelder bleiben erhalten,
+ * solange sie nicht mitgesendet werden.
  * Das 2FA-Secret wird neu gesetzt (`totp`), entfernt (`totp_clear`) oder behalten.
  *
  * @param {number|string} entryId
- * @param {{title?:string,username?:string,password?:string,url?:string,notes?:string,totp?:string,totp_clear?:boolean}} fields
+ * @param {{title?:string,username?:string,password?:string,url?:string,notes?:string,totp?:string,totp_clear?:boolean,expires_at?:string,fields?:Array}} fields
  * @return {Promise<{ok:boolean,locked?:boolean,error?:string}>}
  */
 async function updateEntry(entryId, fields) {
@@ -214,6 +240,7 @@ async function updateEntry(entryId, fields) {
     else if (fields?.totp_clear) body.append('totp_clear', '1');
     // Ordner nur senden, wenn er sich ändern soll ('' = kein Ordner).
     if (fields?.folder_id !== undefined && fields?.folder_id !== null) body.append('folder_id', String(fields.folder_id));
+    appendExtras(body, fields);
     return writeEntry(`/api/vault/extension/entries/${entryId}`, body.toString());
 }
 
@@ -227,7 +254,8 @@ async function updatePassword(entryId, password) {
 }
 
 /**
- * Löscht einen Eintrag (persönlich oder Team, sofern Schreibrecht besteht).
+ * Löscht einen Eintrag (persönlich oder Team, sofern Schreibrecht besteht). Der
+ * Server legt ihn in den Papierkorb; `restoreEntry` holt ihn von dort zurück.
  *
  * @param {number|string} entryId
  * @return {Promise<{ok:boolean,locked?:boolean,error?:string}>}
@@ -235,6 +263,12 @@ async function updatePassword(entryId, password) {
 async function deleteEntry(entryId) {
     if (!(await isUnlocked())) return { ok: false, locked: true, error: 'Tresor gesperrt.' };
     return writeEntry(`/api/vault/extension/entries/${entryId}/delete`, '');
+}
+// Holt einen eben gelöschten Eintrag aus dem Papierkorb zurück (Server ≥ 4).
+async function restoreEntry(entryId) {
+    if (!(await isUnlocked())) return { ok: false, locked: true, error: 'Tresor gesperrt.' };
+    if ((await apiVersion()) < 4) return { ok: false, error: 'Server zu alt.' };
+    return writeEntry(`/api/vault/extension/entries/${entryId}/restore`, '');
 }
 
 // Gemeinsame Auswertung der schreibenden Endpunkte.
@@ -250,6 +284,7 @@ async function writeEntry(path, body) {
         const data = await res.json().catch(() => ({}));
         if (data.ok) {
             cachedEntries = null; cacheTime = 0; healthCache = null;
+            setTimeout(refreshTabUi, 50);
             return { ok: true, id: data.id };
         }
         return { ok: false, error: data.error || 'Fehler beim Speichern.' };
@@ -417,19 +452,71 @@ async function rebuildContextMenu(tabUrl) {
         if (e.has_totp) menuCreate({ id: pid + '-totp', parentId: pid, title: '2FA-Code einfügen', contexts: ['editable'] });
     });
 }
-async function refreshMenuForActiveTab() {
+
+// ── Zähler am Symbol: Anzahl der Einträge für die Seite des Tabs ─────────────
+// Gesperrt oder ohne Treffer bleibt das Symbol leer. Abschaltbar in den Einstellungen.
+async function badgeEnabled() {
+    const c = await new Promise(r => chrome.storage.local.get(['showBadge'], r));
+    return c.showBadge !== false;
+}
+// Passende Einträge einmal ermitteln, damit viele Tabs nur eine Abfrage auslösen.
+async function badgeEntries() {
+    if (!(await badgeEnabled()) || !(await isUnlocked())) return null;
+    return (await fetchEntries()).entries || null;
+}
+async function updateBadge(tab, entries) {
+    if (!tab || !tab.id || !chrome.action || !chrome.action.setBadgeText) return;
+    let text = '';
     try {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        await rebuildContextMenu(tab && tab.url);
+        if (entries === undefined) entries = await badgeEntries();
+        if (entries && /^https?:/i.test(tab.url || '')) {
+            const n = entries.filter(e => VaultUrl.matches(e.url, tab.url)).length;
+            if (n > 0) text = n > 99 ? '99+' : String(n);
+        }
+        await chrome.action.setBadgeText({ tabId: tab.id, text });
+    } catch (e) { /* Tab inzwischen geschlossen */ }
+}
+function initBadgeColors() {
+    try {
+        chrome.action.setBadgeBackgroundColor({ color: '#1f5f86' });
+        if (chrome.action.setBadgeTextColor) chrome.action.setBadgeTextColor({ color: '#ffffff' });
     } catch (e) { /* ignore */ }
 }
+
+// Menü (für den Tab im Vordergrund) und Zähler nachziehen. Die Zähler gelten je Tab
+// und werden für alle Tabs erneuert, damit beim Wechseln kein alter Stand aufblitzt.
+async function refreshTabUi() {
+    try {
+        const [front] = await chrome.tabs.query({ active: true, currentWindow: true });
+        await rebuildContextMenu(front && front.url);
+        const entries = await badgeEntries();
+        const tabs = await chrome.tabs.query({});
+        await Promise.all(tabs.map(t => updateBadge(t, entries)));
+    } catch (e) { /* ignore */ }
+}
+// Tab- oder Fensterwechsel betrifft nur den Tab im Vordergrund.
+async function refreshFrontTab() {
+    try {
+        const [front] = await chrome.tabs.query({ active: true, currentWindow: true });
+        await rebuildContextMenu(front && front.url);
+        await updateBadge(front);
+    } catch (e) { /* ignore */ }
+}
+chrome.tabs.onActivated.addListener(() => refreshFrontTab());
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+    if (info.status !== 'complete') return;
+    if (tab.active) rebuildContextMenu(tab.url);
+    updateBadge(tab);
+});
+chrome.windows.onFocusChanged.addListener(() => refreshFrontTab());
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.showBadge) refreshTabUi(); });
+initBadgeColors();
+refreshTabUi();
+
 if (chrome.contextMenus) {
-    chrome.tabs.onActivated.addListener(() => refreshMenuForActiveTab());
-    chrome.tabs.onUpdated.addListener((tabId, info, tab) => { if (info.status === 'complete' && tab.active) rebuildContextMenu(tab.url); });
-    chrome.windows.onFocusChanged.addListener(() => refreshMenuForActiveTab());
     chrome.contextMenus.onClicked.addListener(async (info, tab) => {
         if (!tab || !tab.id) return;
-        if (info.menuItemId === 'onv-locked') { await openPopupSafe(); return; }
+        if (info.menuItemId === 'onv-locked') { await openVault(); return; }
         const m = /^onv-e-(\d+)-(user|pass|totp)$/.exec(String(info.menuItemId));
         if (!m) return;
         const r = await fetchEntries();
@@ -448,7 +535,6 @@ if (chrome.contextMenus) {
             if (m[2] !== 'user') scheduleClipClear(value);
         }
     });
-    refreshMenuForActiveTab();
 }
 
 // ── Favoriten ───────────────────────────────────────────────────────────────
@@ -465,20 +551,28 @@ async function toggleFavorite(entryId) {
 // ── Tastenkürzel: Anmeldung ausfüllen ───────────────────────────────────────
 // Genau ein passender Eintrag → sofort ausfüllen; sonst (oder gesperrt) das Popup.
 async function openPopupSafe() {
-    try { await chrome.action.openPopup(); } catch (e) { /* ältere Chrome-Versionen */ }
+    try { await chrome.action.openPopup(); return true; } catch (e) { return false; }
+}
+// Öffnet das Popup; wo der Browser das nicht zulässt (ältere Versionen, Fenster
+// ohne Symbolleiste), erscheint dieselbe Oberfläche als kleines Fenster.
+async function openVault() {
+    if (await openPopupSafe()) return;
+    try {
+        await chrome.windows.create({ url: chrome.runtime.getURL('popup.html?window=1'), type: 'popup', width: 380, height: 600 });
+    } catch (e) { /* ignore */ }
 }
 async function fillFromShortcut() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab || !tab.id || !tab.url || !/^https?:/i.test(tab.url)) return;
-    if (!(await isUnlocked())) { await openPopupSafe(); return; }
+    if (!(await isUnlocked())) { await openVault(); return; }
     const r = await fetchEntries();
     const matches = (r.entries || []).filter(e => VaultUrl.matches(e.url, tab.url));
-    if (matches.length !== 1) { await openPopupSafe(); return; }
+    if (matches.length !== 1) { await openVault(); return; }
     const e = matches[0];
     const pw = await fetchPassword(e.id);
     try {
         await chrome.tabs.sendMessage(tab.id, { type: 'VAULT_FILL', id: e.id, username: e.username || '', password: pw || '', has_totp: !!e.has_totp });
-    } catch (err) { await openPopupSafe(); }
+    } catch (err) { await openVault(); }
 }
 if (chrome.commands && chrome.commands.onCommand) {
     chrome.commands.onCommand.addListener(cmd => { if (cmd === 'fill-login') fillFromShortcut(); });
@@ -574,7 +668,8 @@ async function clearClipboard() { await writeClipboard(''); }
 
 // ── Status prüfen (Bearer) ──────────────────────────────────────────────────
 async function checkStatus() {
-    const res = await apiFetch('/api/vault/extension/status');
+    let res;
+    try { res = await apiFetch('/api/vault/extension/status'); } catch (e) { return { ok: false, reason: 'network_error' }; }
     if (!res) return { ok: false, reason: 'not_configured' };
     try {
         const data = await res.json();
@@ -606,6 +701,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'CREATE_ENTRY') { createEntry(msg.entry || {}).then(sendResponse); return true; }
     if (msg.type === 'UPDATE_ENTRY') { updateEntry(msg.id, msg.entry || {}).then(sendResponse); return true; }
     if (msg.type === 'DELETE_ENTRY') { deleteEntry(msg.id).then(sendResponse); return true; }
+    if (msg.type === 'RESTORE_ENTRY') { restoreEntry(msg.id).then(sendResponse); return true; }
+    if (msg.type === 'OPEN_POPUP') { openVault().then(() => sendResponse({ ok: true })); return true; }
     if (msg.type === 'GET_PASSWORD') { fetchPassword(msg.id).then(password => sendResponse({ password })); return true; }
     if (msg.type === 'GET_TOTP') { fetchTotp(msg.id).then(result => sendResponse(result)); return true; }
     if (msg.type === 'GET_FAVICON') { fetchFavicon(msg.id).then(dataUrl => sendResponse({ dataUrl })); return true; }
@@ -653,7 +750,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'SET_PENDING_CAPTURE') { setPendingCapture(sender.tab?.id, msg.data); sendResponse({ ok: true }); return true; }
     if (msg.type === 'TAKE_PENDING_CAPTURE') { evaluateCapture(sender.tab?.id).then(r => sendResponse({ capture: r })); return true; }
     if (msg.type === 'CAPTURE_DECISION') { decideCapture(sender.tab?.id, msg.decision).then(sendResponse); return true; }
-    if (msg.type === 'CLEAR_CACHE') { cachedEntries = null; cacheTime = 0; faviconCache.clear(); sendResponse({ ok: true }); return true; }
+    if (msg.type === 'CLEAR_CACHE') {
+        cachedEntries = null; cacheTime = 0; faviconCache.clear(); serverApiVersion = null;
+        chrome.storage.session.remove('apiVersion', () => { void chrome.runtime.lastError; refreshTabUi(); });
+        sendResponse({ ok: true });
+        return true;
+    }
 });
 
 // Der manuell eingetragene API-Token wird nicht mehr unterstützt; ein aus einer

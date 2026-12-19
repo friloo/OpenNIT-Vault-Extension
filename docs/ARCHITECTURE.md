@@ -45,7 +45,10 @@ Die Erweiterung ist ein **Manifest-V3-Client** ohne eigenen Server. Sie besteht 
 | `GET_LOCK` / `DO_UNLOCK` / `LOCK_NOW` | popup → bg | PIN-Sperre abfragen/entsperren/sperren |
 | `GET_ENTRIES` / `GET_MATCHING_ENTRIES` | popup/content → bg | Einträge (alle / passend zur URL) |
 | `GET_PASSWORD` / `GET_TOTP` | popup/content → bg | Secret **on demand** |
-| `CREATE_ENTRY` / `UPDATE_ENTRY` / `DELETE_ENTRY` | popup → bg | Eintrag anlegen / ändern / löschen |
+| `CREATE_ENTRY` / `UPDATE_ENTRY` / `DELETE_ENTRY` | popup → bg | Eintrag anlegen / ändern / löschen (in den Papierkorb) |
+| `RESTORE_ENTRY` | popup → bg | Eben gelöschten Eintrag zurückholen („Rückgängig", Server ≥ 4) |
+| `OPEN_POPUP` | content → bg | Popup öffnen (Klick auf „Tresor gesperrt" in der Vorschlagsliste); lässt der Browser das nicht zu, öffnet sich `popup.html?window=1` als Fenster |
+| `VAULT_UNLOCKED` | bg → content | Der Tresor wurde entsperrt: Vorschläge im fokussierten Anmeldefeld neu laden |
 | `SET_PENDING_FILL` / `TAKE_PENDING_FILL` | content → bg | Passwort für den zweiten Login-Schritt hinterlegen bzw. abholen (nur im Speicher, je Tab) |
 | `GET_FAVICON` | popup/content → bg | Favicon als Data-URL (serverseitig gecacht) |
 | `VAULT_FILL` | popup → content | Aktives Tab-Formular ausfüllen |
@@ -60,11 +63,18 @@ Die Erweiterung ist ein **Manifest-V3-Client** ohne eigenen Server. Sie besteht 
 | `OPEN_UNLOCK_WINDOW` / `UNLOCK_DEVICE_BEGIN` / `UNLOCK_DEVICE` | popup/unlock → bg | Entsperr-Fenster (`unlock.html`) öffnen; Challenge holen; Signatur des Geräts zum Server, der das Entsperr-Fenster setzt |
 | `VAULT_INSERT` | bg → content | Kontextmenü: Wert in das aktive Feld einfügen (sonst Zwischenablage) |
 
+## Zähler am Symbol
+
+Der Service-Worker setzt je Tab die Zahl der Einträge, die zur Adresse des Tabs passen (`chrome.action.setBadgeText`).
+Erneuert wird beim Laden und Wechseln eines Tabs sowie für alle Tabs, wenn sich der Stand ändert (sperren,
+entsperren, Eintrag geschrieben, Einstellung umgeschaltet). Gesperrt oder abgeschaltet (`showBadge` in
+`chrome.storage.local`) bleibt das Symbol leer; es wird dann nichts vom Server abgerufen.
+
 ## Server-API (in OpenNIT)
 
 Alle Endpunkte unter `/api/vault/extension/` mit `Authorization: Bearer <token>`:
 
-- `GET  /status` – zusätzlich `api_version` (Stand der Schnittstelle; neue Funktionen ab 2)
+- `GET  /status` – zusätzlich `api_version` (Stand der Schnittstelle; neue Funktionen ab 2, zuletzt 4)
 - `GET  /entries` – Liste (Titel, Benutzer, URL, Notizen, `has_totp`, `favicon_domain`, `has_favicon`, `can_write`,
   `folder_id`/`folder_name`, `expires_at`, `updated_at`, `field_count`, `passkey_count`)
 - `GET  /entries/health` – je Eintrag `weak` / `reused` (serverseitig bewertet, keine Passwörter in der Antwort)
@@ -82,10 +92,14 @@ Alle Endpunkte unter `/api/vault/extension/` mit `Authorization: Bearer <token>`
 - `GET  /entries/{id}/totp` – aktueller TOTP-Code + Restsekunden
 - `GET  /entries/{id}/favicon?fetch=1` – gecachtes Favicon (bei Bedarf serverseitig geholt)
 - `POST /entries` – neuen Eintrag anlegen (optional `totp`: Base32 oder `otpauth://`-Link; `team_id`/`folder_id` als Ziel;
-  `url` mehrzeilig, eine Adresse je Zeile)
+  `url` mehrzeilig, eine Adresse je Zeile; ab Server 4 `expires_at` als `JJJJ-MM-TT` und `fields` als
+  JSON-Liste `[{name, value, is_secret}]`)
 - `POST /entries/{id}` – Eintrag ändern (leeres Passwortfeld = unverändert; `totp` setzt ein neues
-  2FA-Secret, `totp_clear=1` entfernt es, ohne beides bleibt es erhalten; Ordner und Ablaufdatum bleiben)
-- `POST /entries/{id}/delete` – Eintrag löschen
+  2FA-Secret, `totp_clear=1` entfernt es, ohne beides bleibt es erhalten; der Ordner bleibt ohne `folder_id`.
+  Ab Server 4: `expires_at` setzt das Ablaufdatum, leer entfernt es, fehlend bleibt es; `fields` ersetzt die
+  Zusatzfelder, fehlend bleiben sie)
+- `POST /entries/{id}/delete` – Eintrag löschen (Papierkorb)
+- `POST /entries/{id}/restore` – Eintrag aus dem Papierkorb zurückholen (Server ≥ 4)
 - `GET  /status` – Token gültig? + `pin_enabled` / `pin_lock_secs`
 - `POST /unlock` – Tresor-PIN verifizieren + serverseitiges Entsperr-Fenster für den Token setzen
 - `POST /lock` – Token sofort wieder sperren (Entsperr-Fenster zurücksetzen)

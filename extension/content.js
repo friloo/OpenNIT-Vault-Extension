@@ -257,6 +257,13 @@ function init() {
             }
             return true;
         }
+        // Der Tresor wurde eben entsperrt: Steht der Fokus noch in einem Anmeldefeld,
+        // ersetzt die Vorschlagsliste den Hinweis „Tresor gesperrt".
+        if (msg && msg.type === 'VAULT_UNLOCKED') {
+            const el = deepActiveElement();
+            if (el && document.hasFocus() && isLoginField(el)) maybeShow(el);
+            else hideDrop();
+        }
     });
     chrome.runtime.sendMessage({ type: 'CHECK_STATUS' }, resp => { if (resp && resp.app_name) appLabel = resp.app_name; });
     // Nach einem Seitenwechsel liegt ggf. eine erfasste Anmeldung vom vorigen Schritt vor.
@@ -363,7 +370,10 @@ function onKeyDown(e) {
     let idx = items.findIndex(i => i.classList.contains('selected'));
     if (e.key === 'ArrowDown') { e.preventDefault(); setSelected(items, idx + 1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setSelected(items, idx - 1); }
-    else if (e.key === 'Enter' && idx >= 0) { e.preventDefault(); items[idx].click(); }
+    else if (e.key === 'Enter' && idx >= 0) {
+        e.preventDefault();
+        items[idx].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    }
     else if (e.key === 'Escape') { hideDrop(); currentField = null; }
 }
 function setSelected(items, idx) {
@@ -382,9 +392,20 @@ function showSuggestions(field) {
         let entries = (resp && resp.entries || []).filter(e => VaultUrl.matches(e.url, location.href));
         if (mode === 'otp') entries = entries.filter(e => e.has_totp);
         const cond = mode === 'login' ? window.__onvConditionalPasskey : null;
-        if (!entries.length && !offerGen && !(cond && cond.passkeys && cond.passkeys.length)) { hideDrop(); return; }
-        if (document.contains(field) && isVisible(field)) renderDrop(field, entries, mode, offerGen);
+        const locked = !!(resp && resp.locked) && wantsLockedHint(field);
+        if (!entries.length && !offerGen && !locked && !(cond && cond.passkeys && cond.passkeys.length)) { hideDrop(); return; }
+        if (document.contains(field) && isVisible(field)) renderDrop(field, entries, mode, offerGen, locked);
     });
+}
+
+// Gesperrt lässt sich nicht sagen, ob es für die Seite einen Eintrag gibt. Der
+// Hinweis erscheint deshalb nur an Feldern, die sicher zu einer Anmeldung gehören:
+// Passwortfeld (kein neues Passwort), vom Seitenautor ausgezeichnetes Feld oder
+// Benutzerfeld mit einem Passwortfeld im selben Formular.
+function wantsLockedHint(field) {
+    if (isPasswordField(field)) return !isNewPasswordField(field);
+    if (isDeclaredLoginField(field)) return true;
+    return isUsernameField(field) && !!findPasswordField(field);
 }
 
 // Neues Passwort erzeugen und in das Feld sowie dessen Wiederholung setzen.
@@ -407,7 +428,7 @@ function repositionDrop() {
     drop.style.width = Math.max(r.width, 300) + 'px';
 }
 
-function renderDrop(field, entries, mode, offerGen) {
+function renderDrop(field, entries, mode, offerGen, locked) {
     hideDrop();
     const rect = field.getBoundingClientRect();
     if (rect.width === 0) return;
@@ -480,6 +501,29 @@ function renderDrop(field, entries, mode, offerGen) {
             item.addEventListener('mousedown', ev => { ev.preventDefault(); ev.stopPropagation(); hideDrop(); cond.choose(k); });
             drop.appendChild(item);
         });
+    }
+
+    // Tresor gesperrt: statt der Einträge eine Zeile, die das Entsperren öffnet.
+    if (locked) {
+        const item = document.createElement('div');
+        item.className = 'vi';
+        Object.assign(item.style, {
+            padding: '9px 13px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '10px',
+            borderBottom: '1px solid ' + C.sep, background: C.bg,
+        });
+        item.innerHTML = '<span style="width:26px;height:26px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;background:' + C.tile + ';color:' + C.tileText + ';flex-shrink:0;">'
+            + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>'
+            + '<div style="flex:1;min-width:0;"><div style="font-weight:600;color:' + C.text + ';font-size:12.5px;">Tresor gesperrt</div>'
+            + '<div style="color:' + C.brand + ';font-size:11px;font-weight:600;">Hier entsperren</div></div>';
+        item.addEventListener('mouseenter', () => {
+            [...drop.querySelectorAll('.vi')].forEach(i => i.classList.remove('selected'));
+            item.classList.add('selected');
+        });
+        item.addEventListener('mousedown', ev => {
+            ev.preventDefault(); ev.stopPropagation();
+            try { chrome.runtime.sendMessage({ type: 'OPEN_POPUP' }); } catch (e) { /* ignore */ }
+        });
+        drop.appendChild(item);
     }
 
     entries.forEach(entry => {
