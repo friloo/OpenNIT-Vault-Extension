@@ -5,6 +5,8 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-19
+
 ### Sicherheit
 - **Hintergrunddienst prüft jede Anfrage aus Webseiten:** Aus einer Webseite heraus nimmt er nur noch die
   Anfragen an, die Vorschlagsliste, Speichern-Hinweis und Passkey-Dialog brauchen. Die ganze Liste,
