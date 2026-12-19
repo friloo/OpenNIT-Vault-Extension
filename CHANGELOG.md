@@ -5,6 +5,55 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
 
 ## [Unreleased]
 
+### Sicherheit
+- **Hintergrunddienst prüft jede Anfrage aus Webseiten:** Aus einer Webseite heraus nimmt er nur noch die
+  Anfragen an, die Vorschlagsliste, Speichern-Hinweis und Passkey-Dialog brauchen. Die ganze Liste,
+  Zusatzfelder, Anlegen, Ändern und Löschen bleiben Popup und Einstellungen vorbehalten. Bisher galt die
+  Prüfung der Adresse nur für Passwörter.
+- **Weniger Daten in der Webseite:** Die Vorschlagsliste erhält nur noch, was sie anzeigt. Notizen und
+  Ablaufdatum verlassen den Hintergrunddienst nicht mehr in Richtung Seite.
+- **2FA-Code nur im Tab der Anmeldung:** Der Code für den zweiten Schritt liegt nur in dem Tab bereit, in dem
+  der Eintrag ausgefüllt wurde. Bisher konnte ihn fünf Minuten lang jeder Tab mit einem 2FA-Feld erhalten.
+  Wurde in einem eingebetteten Rahmen ausgefüllt, bekommt die umgebende Seite den Code nicht.
+- **Passkeys an die Adresse gebunden:** Eine Seite erhält Passkeys und Signaturen nur für ihre eigene Adresse.
+  Die Herkunft in der signierten Anfrage setzt jetzt die Erweiterung aus der echten Adresse der Seite und
+  nicht mehr die Seite selbst. Eine Unterdomain kann sich so nicht als Hauptdomain ausgeben.
+- **Speichern-Hinweis nicht umlenkbar:** Für welche Adresse gespeichert und welcher Eintrag aktualisiert wird,
+  legt die Erweiterung fest. Angaben der Webseite dazu zählen nicht.
+- **Anmeldung an den Server gebunden:** Wird in den Einstellungen oder im Popup eine andere Adresse
+  gespeichert, verwirft die Erweiterung die bisherige Anmeldung. Vorher wären die Zugangsschlüssel des alten
+  Servers an die neue Adresse gesendet worden. „Abmelden" widerruft beim Server der Anmeldung und nicht bei
+  der Adresse, die gerade im Feld steht.
+- **Name der Instanz bleibt verborgen:** Der Hinweis nach „Starkes Passwort erzeugen" liegt jetzt abgeschirmt
+  in der Seite wie die übrigen Elemente.
+
+### Geändert
+- **„Ausgefüllt" nur, wenn ausgefüllt wurde:** Hat die Seite kein Anmeldefeld, meldet das Popup das und
+  bleibt offen.
+- **Passkey-Gerät nur bei verbundenem Tresor:** Die Erweiterung meldet sich einer Webseite nur dann als
+  Passkey-Gerät, wenn sie mit einem Server verbunden ist, der Passkeys kann. Sonst antwortet der Browser wie
+  ohne Erweiterung.
+
+### Behoben
+- **„Passwort speichern?" nach längerem Zögern:** Die Entscheidung schlug mit „Abgelaufen" fehl, wenn der
+  Hinweis länger als etwa 30 Sekunden offen stand.
+- **Leeres Passwort ausgefüllt:** War der Tresor inzwischen gesperrt oder die Verbindung weg, zeigte ein
+  geöffneter Eintrag „(leer)" und füllte ein leeres Passwort aus. Jetzt erscheint die PIN-Abfrage oder ein
+  Hinweis.
+- **Falsches Passwort angezeigt:** Wer nach „Zeigen" sehr schnell den Eintrag wechselte, sah das Passwort des
+  vorigen Eintrags.
+- **Eingaben verloren beim Speichern:** War der Tresor beim Speichern gesperrt, verwarf das Popup das
+  Formular. Es bleibt jetzt erhalten und erscheint nach der PIN wieder.
+- **Ordner beim Bearbeiten entfernt:** Ein Eintrag konnte beim Speichern ohne Änderung seinen Ordner
+  verlieren, wenn der Ordner in der Auswahl fehlte.
+- **Zusatzfelder:** Ein Feld mit leerem Wert wurde beim Speichern gelöscht, und nur angesehene Felder wurden
+  unverändert erneut gesendet. Ein Wert ohne Namen wird jetzt gemeldet statt still verworfen.
+- **Suche beim Laden:** Was während des Ladens der Liste getippt wurde, gilt jetzt als Suche.
+- **Esc nach „Erzeugen":** Ein erzeugtes Passwort zählt als Eingabe. Esc schließt das Formular nicht mehr
+  ohne Warnung.
+- **Doppelter 2FA-Hinweis:** Bei Seiten mit eingebettetem Anmelderahmen erschien der Code-Hinweis zweimal.
+- **Favoritenstern in der Liste:** Nach dem Umschalten im Eintrag zeigte die Liste noch den alten Stand.
+
 ## [2.9.0] - 2026-12-19
 
 ### Sicherheit

@@ -71,10 +71,17 @@ $('btnSave').addEventListener('click', () => {
         return;
     }
 
-    chrome.storage.local.set({ serverUrl: url }, () => {
-        chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' });
-        $('savedMsg').innerHTML = '<span class="save-ok">Gespeichert</span>';
-        setTimeout(() => { $('savedMsg').textContent = ''; }, 2000);
+    chrome.storage.local.get(['serverUrl'], async old => {
+        // Die Anmeldung gilt für genau einen Server. Bei einer anderen Adresse wird sie
+        // verworfen – sonst gingen die Zugangsschlüssel des alten Servers an den neuen.
+        const changed = !!old.serverUrl && old.serverUrl !== url;
+        if (changed) await dropLogin();
+        chrome.storage.local.set({ serverUrl: url }, () => {
+            chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' });
+            $('savedMsg').innerHTML = '<span class="save-ok">' + (changed ? 'Gespeichert. Bitte neu anmelden.' : 'Gespeichert') + '</span>';
+            setTimeout(() => { $('savedMsg').textContent = ''; }, changed ? 5000 : 2000);
+            if (changed) { reflectAuthState(); $('headerStatus').style.display = 'none'; }
+        });
     });
 });
 
@@ -97,6 +104,10 @@ function ssoMsg(msg, ok) {
 }
 function ssoSet(area, obj) { return new Promise(r => chrome.storage[area].set(obj, r)); }
 function ssoRemove(area, keys) { return new Promise(r => chrome.storage[area].remove(keys, r)); }
+async function dropLogin() {
+    await ssoRemove('local', ['apiRefreshToken', 'apiRefreshExpiresAt']);
+    await ssoRemove('session', ['accessToken', 'accessExpiresAt', 'unlock']);
+}
 
 async function loginWithSso() {
     const url = $('serverUrl').value.trim().replace(/\/$/, '');
@@ -149,16 +160,16 @@ async function loginWithSso() {
 }
 
 async function logoutSso() {
-    const url = $('serverUrl').value.trim().replace(/\/$/, '');
-    const cfg = await new Promise(r => chrome.storage.local.get(['apiRefreshToken'], r));
-    if (url && cfg.apiRefreshToken) {
+    // Widerrufen wird beim Server der Anmeldung – nicht bei dem, was gerade im Feld steht.
+    const cfg = await new Promise(r => chrome.storage.local.get(['apiRefreshToken', 'serverUrl'], r));
+    const url = String(cfg.serverUrl || '').replace(/\/$/, '');
+    if (url && isSecureServerUrl(url) && cfg.apiRefreshToken) {
         try {
             const b = new URLSearchParams({ token: cfg.apiRefreshToken });
             await fetch(url + '/api/vault/extension/oauth/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: b.toString() });
         } catch (e) { /* ignore */ }
     }
-    await ssoRemove('local', ['apiRefreshToken', 'apiRefreshExpiresAt']);
-    await ssoRemove('session', ['accessToken', 'accessExpiresAt', 'unlock']);
+    await dropLogin();
     chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' });
     reflectAuthState();
     ssoMsg('Abgemeldet.', true);

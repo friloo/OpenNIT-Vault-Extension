@@ -42,19 +42,12 @@
         return out;
     }
     function buf(bytes) { const b = toBytes(bytes); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }
-    async function sha256(bytes) { return new Uint8Array(await crypto.subtle.digest('SHA-256', toBytes(bytes))); }
 
     // Die Relying Party darf nur die eigene Domain oder eine übergeordnete sein.
     function rpIdAllowed(rpId) {
         const host = location.hostname.toLowerCase();
         rpId = String(rpId || '').toLowerCase();
-        return !!rpId && (host === rpId || host.endsWith('.' + rpId));
-    }
-
-    function clientData(type, challenge) {
-        return new TextEncoder().encode(JSON.stringify({
-            type, challenge: b64url(challenge), origin: location.origin, crossOrigin: false,
-        }));
+        return !!rpId && (host === rpId || (rpId.includes('.') && host.endsWith('.' + rpId)));
     }
 
     // ── Brücke ─────────────────────────────────────────────────────────────
@@ -154,6 +147,7 @@
 
         const res = await request('create', {
             rpId, rpName: pk.rp.name || '',
+            challenge: b64url(pk.challenge),
             userHandle: b64url(pk.user.id), userName: pk.user.name || '', userDisplay: pk.user.displayName || '',
             excludeCredentials: (pk.excludeCredentials || []).map(c => b64url(c.id)),
         }, options.signal);
@@ -162,7 +156,7 @@
 
         const authData = fromB64url(res.authData);
         const response = {
-            clientDataJSON:    buf(clientData('webauthn.create', pk.challenge)),
+            clientDataJSON:    buf(fromB64url(res.clientDataJSON)),
             attestationObject: buf(fromB64url(res.attestationObject)),
             getTransports:          () => ['internal', 'hybrid'],
             getAuthenticatorData:   () => buf(authData),
@@ -181,19 +175,18 @@
         const rpId = pk.rpId || location.hostname;
         if (!rpIdAllowed(rpId)) return nativeGet(options);
 
-        const cdj  = clientData('webauthn.get', pk.challenge);
-        const hash = await sha256(cdj);
+        // Die Client-Daten samt Herkunft baut die Erweiterung, nicht dieses Skript.
         const res = await request('get', {
             rpId,
             allowCredentials: (pk.allowCredentials || []).map(c => b64url(c.id)),
-            clientDataHash: b64url(hash),
+            challenge: b64url(pk.challenge),
             mediation: options.mediation || 'optional',
         }, options.signal);
         if (res.fallback) return nativeGet(options);
         if (!res.ok) throw domError(res);
 
         const response = {
-            clientDataJSON:    buf(cdj),
+            clientDataJSON:    buf(fromB64url(res.clientDataJSON)),
             authenticatorData: buf(fromB64url(res.authenticatorData)),
             signature:         buf(fromB64url(res.signature)),
             userHandle:        res.userHandle ? buf(fromB64url(res.userHandle)) : null,
@@ -203,6 +196,17 @@
 
     // Der Tresor ist ein plattformähnlicher Authenticator mit Nutzerprüfung
     // (Tresor-Entsperrung) und unterstützt die Autofill-Variante.
-    PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(true);
-    PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(true);
+    // Das gilt nur, solange der Tresor verbunden ist und Passkeys kann – sonst
+    // antwortet der Browser wie ohne Erweiterung.
+    function availability(name) {
+        const native = typeof PublicKeyCredential[name] === 'function' ? PublicKeyCredential[name].bind(PublicKeyCredential) : null;
+        PublicKeyCredential[name] = async function () {
+            let own = false;
+            try { own = !!(await request('available', {})).available; } catch (e) { /* ignore */ }
+            if (own) return true;
+            return native ? native() : false;
+        };
+    }
+    availability('isUserVerifyingPlatformAuthenticatorAvailable');
+    availability('isConditionalMediationAvailable');
 })();

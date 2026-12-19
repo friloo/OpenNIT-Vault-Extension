@@ -14,7 +14,10 @@ let deviceKeys  = 0;       // registrierte Geräteschlüssel (Entsperren ohne PI
 let currentView = 'list';  // sichtbare Ansicht, siehe showView
 let formDirty   = false;   // im Formular wurde etwas eingegeben (Esc verwirft dann nicht)
 let editExpires = '';      // Ablaufdatum beim Öffnen des Formulars (Änderung erkennen)
-let fieldsTouched = false; // Zusatzfelder wurden geladen oder bearbeitet und werden mitgesendet
+let fieldsTouched = false; // Zusatzfelder wurden geladen oder bearbeitet
+let fieldsBase  = '[]';    // Zusatzfelder beim Laden – gesendet wird nur eine Änderung
+let resumeForm  = false;   // nach dem Entsperren zurück ins Formular statt in die Liste
+let listStale   = false;   // im Eintrag hat sich etwas geändert, das die Liste zeigt
 const API_FEATURES = 2;
 const API_EXTRAS   = 4;    // Löschen rückgängig, Ablaufdatum und Zusatzfelder bearbeiten
 // Als eigenes Fenster geöffnet (Rückfall, wenn der Browser das Popup nicht öffnen lässt).
@@ -156,16 +159,26 @@ function startSetupLogin() {
         return;
     }
     $('btnSetupLogin').disabled = true;
-    chrome.storage.local.set({ serverUrl: url }, () => {
+    chrome.storage.local.get(['serverUrl'], async old => {
+        // Eine Anmeldung gilt für genau einen Server: Bei einer anderen Adresse wird
+        // sie verworfen, damit ihre Zugangsschlüssel nicht an den neuen Server gehen.
+        if (old.serverUrl && old.serverUrl !== url) {
+            await new Promise(r => chrome.storage.local.remove(['apiRefreshToken', 'apiRefreshExpiresAt'], r));
+            await new Promise(r => chrome.storage.session.remove(['accessToken', 'accessExpiresAt', 'unlock'], r));
+        }
+        chrome.storage.local.set({ serverUrl: url }, () => {
         chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' });
         // Die Anmeldung öffnet ein eigenes Fenster. Ein Popup schließt sich dabei und
         // verlöre die Antwort, deshalb führt die Einstellungsseite sie aus.
         chrome.tabs.create({ url: chrome.runtime.getURL('options.html?login=1') }, () => window.close());
+        });
     });
 }
 
 // ── Lock-Screen ────────────────────────────────────────────────────────────
-function showLockScreen() {
+// keepForm: Das Formular bleibt gefüllt und erscheint nach dem Entsperren wieder.
+function showLockScreen(keepForm) {
+    resumeForm = !!keepForm;
     closeDetailTimers();
     detailState = null;
     showView('lock');
@@ -177,6 +190,7 @@ function showLockScreen() {
 }
 function submitPin() {
     const pin = $('lockPin').value;
+    if ($('lockSubmit').disabled) return;   // Enter während der laufenden Prüfung
     if (!pin) { $('lockMsg').textContent = 'Bitte PIN eingeben.'; return; }
     $('lockSubmit').disabled = true;
     $('lockSubmit').textContent = '…';
@@ -189,6 +203,12 @@ function submitPin() {
             // zeigt danach von selbst ihre Vorschläge.
             if (standalone) { window.close(); return; }
             setStatus('ok', 'Entsperrt');
+            if (resumeForm) {
+                resumeForm = false;
+                showView('edit');
+                $('newEntryMsg').textContent = 'Entsperrt. Bitte noch einmal speichern.';
+                return;
+            }
             reload(true);
         } else {
             let m = resp?.error || 'PIN falsch.';
@@ -235,12 +255,12 @@ function reload(force, afterLoad) {
                 chrome.runtime.sendMessage({ type: 'GET_MATCHING_ENTRIES', url }, r2 => {
                     pageMatches = r2?.entries || [];
                     indexEntries(pageMatches);
-                    renderDefault();
+                    onSearch();   // berücksichtigt, was während des Ladens getippt wurde
                     if (afterLoad) afterLoad();
                 });
             } else {
                 pageMatches = [];
-                renderDefault();
+                onSearch();
                 if (afterLoad) afterLoad();
             }
         });
@@ -303,6 +323,9 @@ function fillTargetSelect(mode, entry) {
     folders.forEach(f => opt(String(f.id), base + ' / ' + f.name));
     sel.value = entry.folder_id ? String(entry.folder_id) : '0';
     if (sel.value !== (entry.folder_id ? String(entry.folder_id) : '0')) sel.value = '0';
+    // Maßstab für „geändert" ist, was die Auswahl zeigt: Fehlt der Ordner des Eintrags
+    // in der Liste, darf ein unberührtes Speichern ihn nicht entfernen.
+    editFolder = sel.value;
     box.style.display = '';
 }
 
@@ -428,8 +451,10 @@ function resetExtras(entry) {
     $('neFieldsBox').style.display = on ? '' : 'none';
     editExpires = entry && entry.expires_at ? String(entry.expires_at).slice(0, 10) : '';
     $('neExpires').value = editExpires;
+    editExpires = $('neExpires').value;   // ein Datum, das das Feld nicht annimmt, gilt nicht als Änderung
     $('neFieldsList').innerHTML = '';
     fieldsTouched = false;
+    fieldsBase = '[]';
     const n = entry ? Number(entry.field_count || 0) : 0;
     const load = $('btnLoadEditFields');
     load.style.display = n > 0 ? '' : 'none';
@@ -461,10 +486,11 @@ function loadEditFields() {
     chrome.runtime.sendMessage({ type: 'GET_FIELDS', id }, r => {
         if (editingId !== id) return;
         btn.disabled = false;
-        if (r?.locked) { showLockScreen(); return; }
+        if (r?.locked) { showLockScreen(true); return; }
         if (!r?.ok) { $('newEntryMsg').textContent = r?.error || 'Zusatzfelder nicht abrufbar.'; return; }
         (r.fields || []).forEach(addFieldRow);
         fieldsTouched = true;
+        fieldsBase = JSON.stringify(collectFields());
         btn.style.display = 'none';
         $('btnAddField').style.display = '';
     });
@@ -474,7 +500,7 @@ function collectFields() {
         name: row.querySelector('.cf-name').value.trim(),
         value: row.querySelector('.cf-val').value,
         is_secret: row.querySelector('.cf-secret').checked,
-    })).filter(f => f.name !== '' && f.value !== '');
+    })).filter(f => f.name !== '' || f.value !== '');   // ganz leere Zeilen zählen nicht
 }
 
 // 2FA-Felder des Panels: Beim Bearbeiten eines Eintrags mit hinterlegtem Secret
@@ -512,6 +538,7 @@ function normalizeTotpSecret(input) {
 function generatePassword() {
     $('nePassword').value = VaultGen.generate(parseInt($('genLen').value, 10) || VaultGen.DEFAULT_LENGTH, $('genSymbols').checked);
     $('nePassword').type = 'text';
+    formDirty = true;
 }
 
 // Bestehenden Eintrag im selben Panel bearbeiten. Das Passwortfeld bleibt leer –
@@ -609,6 +636,12 @@ function saveNewEntry() {
         return;
     }
 
+    const fields = serverApi >= API_EXTRAS && fieldsTouched ? collectFields() : null;
+    if (fields && fields.some(f => f.name === '')) {
+        $('newEntryMsg').textContent = 'Jedes Zusatzfeld braucht einen Namen.';
+        return;
+    }
+
     $('btnSaveNew').disabled = true;
     $('btnSaveNew').textContent = '...';
     $('newEntryMsg').textContent = '';
@@ -624,10 +657,10 @@ function saveNewEntry() {
     };
     if (serverApi >= API_EXTRAS) {
         // Ablaufdatum nur senden, wenn es sich geändert hat (leer entfernt es);
-        // Zusatzfelder nur, wenn sie geladen oder bearbeitet wurden.
+        // Zusatzfelder nur, wenn sie sich gegenüber dem geladenen Stand geändert haben.
         const exp = $('neExpires').value;
         if (exp !== editExpires) entry.expires_at = exp;
-        if (fieldsTouched) entry.fields = collectFields();
+        if (fields && JSON.stringify(fields) !== fieldsBase) entry.fields = fields;
     }
     const sel = $('neTarget');
     if ($('neTargetBox').style.display !== 'none' && sel.value) {
@@ -662,7 +695,8 @@ function saveNewEntry() {
             showToast(wasEditing ? 'Eintrag aktualisiert' : 'Eintrag gespeichert');
             return;
         }
-        if (resp?.locked) { showLockScreen(); return; }
+        // Gesperrt: Das Formular bleibt erhalten und kommt nach der PIN zurück.
+        if (resp?.locked) { showLockScreen(true); return; }
         $('newEntryMsg').textContent = resp?.error || 'Fehler beim Speichern.';
     });
 }
@@ -726,6 +760,7 @@ async function quickFill(row) {
     if (res === 'ok') { showToast('Ausgefüllt'); setTimeout(() => window.close(), 350); return; }
     // Die Seite hat inzwischen gewechselt: im Eintrag entscheidet der Nutzer selbst.
     if (res === 'mismatch') { openDetail(row.dataset.id); return; }
+    if (res === 'nopass') { passwordUnavailable(); return; }
     showToast(FILL_ERRORS[res] || 'Ausfüllen nicht möglich', 3000);
 }
 
@@ -871,6 +906,7 @@ function closeDetail() {
     closeDetailTimers();
     detailState = null;
     showView('list');
+    if (listStale) { listStale = false; onSearch(); }
     $('search').focus();   // Pfeiltasten und Suche gehen von hier aus weiter
 }
 
@@ -890,6 +926,8 @@ function toggleDetailFavorite() {
         const e = entryIndex[id];
         if (e) e.favorite = !!r.favorite;
         (allEntries || []).forEach(x => { if (String(x.id) === id) x.favorite = !!r.favorite; });
+        (pageMatches || []).forEach(x => { if (String(x.id) === id) x.favorite = !!r.favorite; });
+        listStale = true;
         setFavButton(!!r.favorite);
         showToast(r.favorite ? 'Als Favorit markiert' : 'Favorit entfernt');
     });
@@ -958,7 +996,7 @@ function loadDetailPasskeys(id, writable) {
                 // Ohne Passkey ist die Anmeldung damit nicht mehr möglich – deshalb zweistufig.
                 if (!confirmStep(ev.currentTarget, 'Wirklich?')) return;
                 chrome.runtime.sendMessage({ type: 'PASSKEY_DELETE', id: k.id }, d => {
-                    if (d?.ok) { row.remove(); showToast('Passkey gelöscht'); if (!host.children.length) host.innerHTML = '<span class="pk-meta">Keine Passkeys.</span>'; }
+                    if (d?.ok) { row.remove(); showToast('Passkey gelöscht'); const pe = entryIndex[String(id)]; if (pe && pe.passkey_count > 0) pe.passkey_count--; if (!host.children.length) host.innerHTML = '<span class="pk-meta">Keine Passkeys.</span>'; }
                     else showToast(d?.error || 'Löschen fehlgeschlagen');
                 });
             });
@@ -968,16 +1006,29 @@ function loadDetailPasskeys(id, writable) {
     });
 }
 
+// Liefert das Passwort des geöffneten Eintrags, oder null, wenn es sich nicht abrufen
+// ließ (Tresor inzwischen gesperrt, Verbindung weg). Ein Fehlschlag wird nicht gemerkt:
+// Sonst gälte der Eintrag danach als „ohne Passwort" und würde leer ausgefüllt.
 async function ensurePassword(id) {
-    if (detailState && detailState.password !== null) return detailState.password;
+    id = String(id);
+    if (detailState && detailState.id === id && detailState.password !== null) return detailState.password;
     const pw = await new Promise(resolve => {
         chrome.runtime.sendMessage({ type: 'GET_PASSWORD', id }, resp => resolve(resp?.password ?? null));
     });
-    if (detailState && detailState.id === String(id)) detailState.password = pw || '';
-    return pw || '';
+    if (pw !== null && detailState && detailState.id === id) detailState.password = pw;
+    return pw;
+}
+// Passwort nicht abrufbar: bei gesperrtem Tresor zur PIN, sonst ein Hinweis.
+function passwordUnavailable() {
+    chrome.runtime.sendMessage({ type: 'GET_LOCK' }, l => {
+        void chrome.runtime.lastError;
+        if (l?.required && !l.unlocked) showLockScreen();
+        else showToast(FILL_ERRORS.nopass, 3000);
+    });
 }
 
 async function toggleRevealPass() {
+    if (!detailState) return;
     const pEl = $('detailPass');
     if (detailState.revealPass) {
         detailState.revealPass = false;
@@ -985,17 +1036,24 @@ async function toggleRevealPass() {
         $('btnRevealPass').textContent = 'Zeigen';
         return;
     }
+    const id = detailState.id;
     pEl.textContent = '…';
-    const pw = await ensurePassword(detailState.id);
-    if (!detailState) return;
+    const pw = await ensurePassword(id);
+    // Inzwischen ein anderer Eintrag offen: dessen Feld bleibt unberührt.
+    if (!detailState || detailState.id !== id) return;
+    if (pw === null) { pEl.textContent = '••••••••••'; passwordUnavailable(); return; }
     detailState.revealPass = true;
     pEl.textContent = pw || '(leer)';
     $('btnRevealPass').textContent = 'Verbergen';
 }
 
 async function copyDetailPassword() {
-    const pw = await ensurePassword(detailState.id);
-    if (pw) copySecret(pw, 'Passwort kopiert');
+    if (!detailState) return;
+    const id = detailState.id;
+    const pw = await ensurePassword(id);
+    if (!detailState || detailState.id !== id) return;
+    if (pw === null) passwordUnavailable();
+    else if (pw) copySecret(pw, 'Passwort kopiert');
     else showToast('Kein Passwort');
 }
 
@@ -1059,6 +1117,7 @@ function loadDetailTotp(id) {
         if (!resp?.code) { codeEl.textContent = '—'; return; }
         apply(resp.code, resp.remaining);
 
+        if (detailState.totpInterval) clearInterval(detailState.totpInterval);
         detailState.totpInterval = setInterval(() => {
             if (!stillOpen()) return;
             if (render() === 0) refetch();
@@ -1071,6 +1130,7 @@ const FILL_ERRORS = {
     unavailable: 'Auf dieser Seite nicht möglich',
     notready:    'Seite nicht bereit – bitte neu laden',
     nopass:      'Passwort konnte nicht geladen werden',
+    nofield:     'Kein Anmeldefeld auf dieser Seite gefunden',
 };
 function activeTab() {
     return new Promise(r => chrome.tabs.query({ active: true, currentWindow: true }, tabs => r((tabs && tabs[0]) || null)));
@@ -1081,7 +1141,7 @@ function fetchPasswordOf(id) {
 }
 // Füllt den Eintrag auf der aktiven Seite aus. Passt die Seite nicht zur hinterlegten
 // Adresse, geschieht ohne force nichts (Schutz vor dem Ausfüllen auf fremder Domain).
-// Ergebnis: 'ok' | 'mismatch' | 'unavailable' | 'notready' | 'nopass'.
+// Ergebnis: 'ok' | 'mismatch' | 'unavailable' | 'notready' | 'nopass' | 'nofield'.
 async function fillOnTab(id, force) {
     const e = entryIndex[String(id)];
     if (!e) return 'unavailable';
@@ -1090,9 +1150,13 @@ async function fillOnTab(id, force) {
     if (!force && !fillDomainMatches(e.url, tab.url)) return 'mismatch';
     const pw = await fetchPasswordOf(id);
     if (pw === null) return 'nopass';
+    // Den Eintrag für diesen Tab vormerken, damit die Seite den 2FA-Code für den
+    // zweiten Schritt bekommt – auch wenn er auf einem anderen Host liegt.
+    if (e.has_totp) await new Promise(r => chrome.runtime.sendMessage({ type: 'ARM_TOTP', id: String(id), tabId: tab.id }, () => { void chrome.runtime.lastError; r(); }));
     return new Promise(resolve => {
-        chrome.tabs.sendMessage(tab.id, { type: 'VAULT_FILL', id: String(id), username: e.username || '', password: pw, has_totp: !!e.has_totp, urls: e.url || '' }, () => {
-            resolve(chrome.runtime.lastError ? 'notready' : 'ok');
+        chrome.tabs.sendMessage(tab.id, { type: 'VAULT_FILL', id: String(id), username: e.username || '', password: pw, has_totp: !!e.has_totp, urls: e.url || '' }, resp => {
+            if (chrome.runtime.lastError) { resolve('notready'); return; }
+            resolve(resp && resp.filled === false ? 'nofield' : 'ok');
         });
     });
 }
@@ -1124,6 +1188,7 @@ async function fillFromDetail() {
         fillForce = true;
         return;
     }
+    if (res === 'nopass') { passwordUnavailable(); return; }
     showToast(FILL_ERRORS[res] || 'Ausfüllen nicht möglich', 3000);
 }
 
