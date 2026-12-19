@@ -1,0 +1,13 @@
+{
+  "name": "opennit-vault-extension",
+  "private": true,
+  "description": "Tests für die Browser-Erweiterung OpenNIT Vault",
+  "scripts": {
+    "test": "node tests/run.js",
+    "test:popup": "node tests/popup.test.js",
+    "test:extension": "node tests/extension.test.js"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

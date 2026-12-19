@@ -314,23 +314,27 @@ function renderDefault() {
     selIndex = -1;
     const group = (label, list, cls) => '<div class="section-lbl">' + label + '</div>' +
         '<div class="group' + (cls ? ' ' + cls : '') + '">' + list.map(e => entryHtml(e, cls === 'match')).join('') + '</div>';
-    if (pageMatches.length > 0) {
-        // Treffer für die Seite füllt ein Klick direkt aus; die Einzelheiten öffnet der Pfeil.
-        $('listWrap').innerHTML = '<div class="entries scrollable" id="eList">'
-            + group('<span>F&uuml;r diese Seite</span><span class="section-hint">Klick f&uuml;llt aus</span>', pageMatches, 'match') + '</div>';
+    // Favoriten und zuletzt verwendete Einträge vor der Gesamtliste (eine Liste für
+    // die Tastaturnavigation). Gibt es Treffer für die Seite, stehen sie ganz oben:
+    // Ein Klick füllt direkt aus, die Einzelheiten öffnet der Pfeil. Der übrige
+    // Tresor folgt darunter, damit ein anderer Eintrag ohne Suche erreichbar bleibt.
+    const matchIds = new Set(pageMatches.map(e => String(e.id)));
+    const all    = allEntries || [];
+    const rest   = all.filter(e => !matchIds.has(String(e.id)));
+    const favs   = rest.filter(e => e.favorite);
+    const recent = rest.filter(e => e.last_used_at && !e.favorite)
+        .sort((a, b) => String(b.last_used_at).localeCompare(String(a.last_used_at))).slice(0, 5);
+    let html = '';
+    if (pageMatches.length) html += group('<span>F&uuml;r diese Seite</span><span class="section-hint">Klick f&uuml;llt aus</span>', pageMatches, 'match');
+    if (favs.length)   html += group('Favoriten', favs);
+    if (recent.length) html += group('Zuletzt verwendet', recent);
+    if (pageMatches.length) {
+        if (rest.length) html += group('Weitere Eintr&auml;ge (' + rest.length + ')', rest);
     } else {
-        // Ohne Treffer für die Seite: Favoriten und zuletzt verwendete Einträge
-        // vor der Gesamtliste (eine Liste für die Tastaturnavigation).
-        const favs   = allEntries.filter(e => e.favorite);
-        const recent = allEntries.filter(e => e.last_used_at && !e.favorite)
-            .sort((a, b) => String(b.last_used_at).localeCompare(String(a.last_used_at))).slice(0, 5);
-        let html = '';
-        if (favs.length)   html += group('Favoriten', favs);
-        if (recent.length) html += group('Zuletzt verwendet', recent);
-        html += allEntries.length ? group('Alle Eintr&auml;ge (' + allEntries.length + ')', allEntries)
+        html += all.length ? group('Alle Eintr&auml;ge (' + all.length + ')', all)
                                   : '<div class="empty">Noch keine Eintr&auml;ge vorhanden.</div>';
-        $('listWrap').innerHTML = '<div class="entries scrollable" id="eList">' + html + '</div>';
     }
+    $('listWrap').innerHTML = '<div class="entries scrollable" id="eList">' + html + '</div>';
     const el = document.getElementById('eList');
     if (el) attachHandlers(el);
 }
@@ -1087,7 +1091,7 @@ async function fillOnTab(id, force) {
     const pw = await fetchPasswordOf(id);
     if (pw === null) return 'nopass';
     return new Promise(resolve => {
-        chrome.tabs.sendMessage(tab.id, { type: 'VAULT_FILL', id: String(id), username: e.username || '', password: pw, has_totp: !!e.has_totp }, () => {
+        chrome.tabs.sendMessage(tab.id, { type: 'VAULT_FILL', id: String(id), username: e.username || '', password: pw, has_totp: !!e.has_totp, urls: e.url || '' }, () => {
             resolve(chrome.runtime.lastError ? 'notready' : 'ok');
         });
     });

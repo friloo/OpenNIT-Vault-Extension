@@ -106,7 +106,9 @@ select.panel-input { cursor: pointer; }
 .gen-select { border: 1px solid var(--line-strong); border-radius: 6px; padding: 2px 4px; font: inherit; font-size: 12px; background: var(--bg); color: var(--ink); cursor: pointer; }
 
 /* ── Eintrag ────────────────────────────────────────────── */
-.detail-body { padding: 14px; }
+/* Der Inhalt rollt, der Fuß mit „Ausfüllen" bleibt stehen. */
+.detail-body { padding: 14px 14px 12px; max-height: 352px; overflow-y: auto; }
+.detail-ft { padding: 10px 14px 12px; border-top: 1px solid var(--line); }
 .detail-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .detail-icon { width: 40px; height: 40px; border-radius: 10px; background: var(--brand-pale); color: var(--brand); display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 600; flex-shrink: 0; overflow: hidden; }
 .detail-icon img { width: 26px; height: 26px; object-fit: contain; }
@@ -140,9 +142,8 @@ select.panel-input { cursor: pointer; }
 .pk-meta { font-size: 11.5px; color: var(--muted); }
 .link-btn { background: none; border: 0; color: var(--brand); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; padding: 0; text-decoration: underline; }
 .field-notes { white-space: pre-wrap; word-break: break-word; max-height: 90px; overflow-y: auto; }
-.detail-fill { margin-top: 12px; }
 .detail-fill.warn, .detail-fill.warn:hover { background: var(--warn-ink); color: var(--bg); }
-.detail-fill-warn { display: none; margin-top: 10px; padding: 9px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn-ink); font-size: 12.5px; }
+.detail-fill-warn { display: none; margin-bottom: 10px; padding: 9px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn-ink); font-size: 12.5px; }
 .detail-keys { margin-top: 10px; font-size: 11.5px; color: var(--faint); text-align: center; white-space: nowrap; }
 .detail-keys kbd { font: inherit; font-weight: 600; color: var(--muted); border: 1px solid var(--line-strong); border-radius: 4px; padding: 0 4px; }
 .detail-action.confirm { background: var(--danger); border-color: var(--danger); color: #fff; }
@@ -367,7 +368,8 @@ body.standalone { width: auto; min-width: 360px; }
             </div>
         </div>
         </div>
-
+    </div>
+    <div class="detail-ft">
         <div class="detail-fill-warn" id="detailFillWarn" role="alert"></div>
         <button class="detail-fill" id="btnDetailFill">Auf dieser Seite ausf&uuml;llen</button>
         <div class="detail-readonly" id="detailReadonly">Nur Leserecht im Team &ndash; Bearbeiten und L&ouml;schen sind nicht m&ouml;glich.</div>

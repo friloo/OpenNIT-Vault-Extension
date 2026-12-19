@@ -14,7 +14,9 @@ Browser nicht. Es findet kein Tracking und keine Analyse statt.
 ## `content_scripts` (matches `<all_urls>`)
 
 **Warum:** Das In-Seite-Dropdown mit Vorschlägen und die Felderkennung laufen als Content-Script
-(`content.js`, `run_at: document_idle`). Notwendig für Autofill und die 2FA-Erkennung (inkl. Shadow-DOM
+(`content.js`, `run_at: document_idle`, `all_frames`). Viele Anmeldeformulare liegen in einem eingebetteten
+Rahmen, etwa bei einem zentralen Anmeldedienst; deshalb läuft das Skript auch dort. Ein Rahmen erhält nur
+Einträge seiner eigenen Adresse. Notwendig für Autofill und die 2FA-Erkennung (inkl. Shadow-DOM
 und mehrstufiger Logins). Dasselbe Skript zeigt nach dem Absenden einer Anmeldung den Hinweis
 „Passwort speichern / aktualisieren?".
 

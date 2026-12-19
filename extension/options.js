@@ -20,27 +20,36 @@ chrome.storage.local.get(['serverUrl'], cfg => {
     if (autoLogin && cfg.serverUrl) loginWithSso();
 });
 
-// Zähler am Symbol: wirkt sofort, ohne Speichern-Knopf.
+// Schalter und Auswahlfelder wirken sofort, ohne Speichern-Knopf. Nur die
+// Serveradresse hat einen eigenen Knopf, weil sie getippt wird.
+function flashSaved(id) {
+    const el = $(id);
+    el.innerHTML = '<span class="save-ok">Gespeichert</span>';
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { el.textContent = ''; }, 2000);
+}
 chrome.storage.local.get(['showBadge'], cfg => { $('showBadge').checked = cfg.showBadge !== false; });
-$('showBadge').addEventListener('change', () => chrome.storage.local.set({ showBadge: $('showBadge').checked }));
+$('showBadge').addEventListener('change', () => {
+    chrome.storage.local.set({ showBadge: $('showBadge').checked }, () => flashSaved('savedViewMsg'));
+});
 
-// Sicherheits-Einstellungen laden
 chrome.storage.local.get(['lockDuration', 'clipClear', 'totpAutoCopy'], cfg => {
     $('lockDuration').value     = (cfg.lockDuration && cfg.lockDuration !== 'off') ? cfg.lockDuration : '15';
     $('clipClear').checked      = cfg.clipClear !== false;    // Standard: an
     $('totpAutoCopy').checked   = cfg.totpAutoCopy !== false; // Standard: an
 });
-
-$('btnSaveSec').addEventListener('click', () => {
-    chrome.storage.local.set({
-        lockDuration: $('lockDuration').value,
-        clipClear:    $('clipClear').checked,
-        totpAutoCopy: $('totpAutoCopy').checked,
-    }, () => {
-        chrome.runtime.sendMessage({ type: 'LOCK_NOW' });
-        $('savedSecMsg').innerHTML = '<span class="save-ok">Gespeichert</span>';
-        setTimeout(() => { $('savedSecMsg').textContent = ''; }, 2000);
+// Eine neue Sperrdauer gilt ab der nächsten Entsperrung – deshalb wird sofort gesperrt.
+$('lockDuration').addEventListener('change', () => {
+    chrome.storage.local.set({ lockDuration: $('lockDuration').value }, () => {
+        chrome.runtime.sendMessage({ type: 'LOCK_NOW' }, () => { void chrome.runtime.lastError; });
+        flashSaved('savedSecMsg');
     });
+});
+$('clipClear').addEventListener('change', () => {
+    chrome.storage.local.set({ clipClear: $('clipClear').checked }, () => flashSaved('savedSecMsg'));
+});
+$('totpAutoCopy').addEventListener('change', () => {
+    chrome.storage.local.set({ totpAutoCopy: $('totpAutoCopy').checked }, () => flashSaved('savedSecMsg'));
 });
 
 // HTTPS erzwingen (außer localhost) – sonst gingen Zugangsdaten und Passwörter

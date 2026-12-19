@@ -4,8 +4,9 @@
  *
  *   node tools/make_store_images.js
  *
- * Braucht playwright-core und ein Chromium (Pfade über PLAYWRIGHT_CORE und
- * CHROMIUM, sonst die Vorgaben unten). Die Seiten der Erweiterung werden mit
+ * Braucht Playwright mit seinem Chromium (`npm ci`, dann
+ * `npx playwright install chromium`); CHROMIUM_PATH gibt ein anderes Chromium
+ * vor. Die Seiten der Erweiterung werden mit
  * nachgebildeten Antworten des Hintergrund-Workers gerendert – es wird kein
  * Server kontaktiert und es erscheinen nur Beispieldaten.
  *
@@ -14,8 +15,8 @@
  */
 const path = require('path');
 const fs = require('fs');
-const { chromium } = require(process.env.PLAYWRIGHT_CORE || '/opt/node-tools/node_modules/playwright-core');
-const CHROMIUM = process.env.CHROMIUM || '/opt/pw-browsers/chromium';
+const { chromium } = require('playwright');
+const CHROMIUM = process.env.CHROMIUM_PATH || undefined;
 const ROOT = path.resolve(__dirname, '..');
 const EXT = path.join(ROOT, 'extension') + '/';
 const OUT = path.join(ROOT, 'store');

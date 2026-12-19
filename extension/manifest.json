@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "OpenNIT Vault",
-    "version": "2.8.0",
+    "version": "2.9.0",
     "description": "OpenNIT Vault – Passwort-Manager mit Autofill für Benutzer-, Passwort- und 2FA-Felder direkt im Browser.",
     "homepage_url": "https://opennit.de",
     "permissions": [
@@ -42,7 +42,16 @@
             ],
             "js": [
                 "brand.js",
-                "theme.js",
+                "theme.js"
+            ],
+            "run_at": "document_start",
+            "all_frames": true
+        },
+        {
+            "matches": [
+                "<all_urls>"
+            ],
+            "js": [
                 "passkey-bridge.js"
             ],
             "run_at": "document_start"
@@ -56,7 +65,8 @@
                 "generator.js",
                 "content.js"
             ],
-            "run_at": "document_idle"
+            "run_at": "document_idle",
+            "all_frames": true
         }
     ],
     "options_ui": {

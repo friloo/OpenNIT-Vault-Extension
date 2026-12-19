@@ -1,0 +1,230 @@
+'use strict';
+
+/*
+ * Popup gegen nachgestellte Erweiterungs-Schnittstellen.
+ *
+ * Lädt popup.html als Datei und ersetzt `chrome.*` durch Attrappen. So lassen
+ * sich Abläufe prüfen, die sonst einen Server bräuchten: ältere Serverstände,
+ * fehlende Verbindung, Ersteinrichtung. Läuft hell und dunkel.
+ *
+ * Mit SHOTS_DIR=<Ordner> legt der Lauf Bildschirmfotos der Ansichten ab.
+ */
+const path = require('path');
+const { chromium, checks } = require('./helpers');
+
+const OUT = process.env.SHOTS_DIR || '';
+const POPUP = 'file://' + path.join(__dirname, '..', 'extension', 'popup.html');
+const t = checks('Popup');
+const ok = t.ok;
+
+// Attrappen für chrome.* – laufen in der Seite, vor deren eigenen Skripten.
+function stubs() {
+    const entries = [
+        { id: 1, title: 'Microsoft 365 Admin', username: 'admin@firma.de', url: 'https://login.microsoftonline.com', has_totp: true, can_write: true, favorite: true, last_used_at: '2026-12-18 09:00:00', field_count: 2, passkey_count: 1, expires_at: '2027-03-31 00:00:00' },
+        { id: 2, title: 'Hetzner Robot', username: 'K0123456789', url: 'https://robot.hetzner.com', has_totp: true, can_write: true, favorite: true },
+        { id: 3, title: 'Sophos Central', username: 'it-admin@firma.de', url: 'https://central.sophos.com', team_id: 2, team_name: 'Team IT', can_write: true, favorite: true },
+        { id: 4, title: 'DATEV Unternehmen online', username: 'buchhaltung@firma.de', url: 'https://duo.datev.de', can_write: true, last_used_at: '2026-12-17 10:00:00' },
+        { id: 5, title: 'UniFi Controller', username: '', url: 'https://unifi.firma.de', team_id: 2, team_name: 'Team IT', can_write: false, last_used_at: '2026-12-16 10:00:00' },
+        { id: 6, title: 'Proxmox Cluster', username: 'root@pam', url: 'https://pve.firma.de', has_totp: true, team_id: 2, team_name: 'Team IT', can_write: true },
+        { id: 7, title: 'Microsoft 365 Benutzer', username: 'max@firma.de', url: 'https://login.microsoftonline.com', can_write: true },
+    ];
+    let cfg = {}; try { cfg = JSON.parse(sessionStorage.getItem('__cfg') || '{}'); } catch (e) { return; }
+    window.__log = [];
+    window.__clip = [];
+    window.__closed = 0;
+    window.close = () => { window.__closed++; };
+    try { Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.__clip.push(t); return Promise.resolve(); } }, configurable: true }); } catch (e) {}
+    const match = cfg.match ? entries.filter(e => e.url.includes('microsoftonline')) : [];
+    window.__stub = {
+        CHECK_STATUS: cfg.status || { ok: true, user: 'Max Mustermann', app_name: 'vault.firma.de', api_version: cfg.api || 4, device_keys: 1, pin_enabled: true },
+        GET_LOCK: { required: true, unlocked: !cfg.locked },
+        GET_ENTRIES: { entries: cfg.offline ? null : entries, locked: false },
+        GET_MATCHING_ENTRIES: { entries: match },
+        GET_HEALTH: { ok: true, entries: { 1: { weak: false, reused: 2 }, 4: { weak: true, reused: 0 }, 2: { weak: false, reused: 2 } } },
+        GET_TARGETS: { ok: true, personal: { folders: [{ id: 3, name: 'Web' }] }, teams: [{ id: 2, name: 'IT', can_write: true, folders: [{ id: 8, name: 'Lieferanten' }] }] },
+        GET_FIELDS: { ok: true, fields: [{ name: 'Kundennummer', value: '4711-0815', is_secret: false }, { name: 'PIN', value: '4711', is_secret: true }] },
+        GET_ENTRY_PASSKEYS: { ok: true, passkeys: [{ id: 5, rp_id: 'login.microsoftonline.com', user_name: 'admin@firma.de', user_display: '', last_used_at: '2026-12-12 08:00:00' }] },
+        GET_FAVICON: { dataUrl: null }, GET_TOTP: { code: '482913', remaining: 18 }, GET_PASSWORD: { password: 'geheim' },
+        DELETE_ENTRY: { ok: true }, RESTORE_ENTRY: { ok: true }, UPDATE_ENTRY: { ok: true }, CREATE_ENTRY: { ok: true, id: 99 },
+        DO_UNLOCK: { ok: true }, LOCK_NOW: { ok: true }, CLEAR_CACHE: { ok: true }, SCHEDULE_CLIP_CLEAR: { ok: true }, PASSKEY_DELETE: { ok: true },
+    };
+    window.chrome = {
+        runtime: { lastError: undefined, getURL: p => 'chrome-extension://x/' + p,
+            sendMessage(msg, cb) { window.__log.push(msg); const r = window.__stub[msg.type]; if (cb) setTimeout(() => cb(typeof r === 'function' ? r(msg) : r), 0); },
+            openOptionsPage() { window.__log.push({ type: '__OPTIONS' }); } },
+        storage: { local: { get(k, cb) { cb(cfg.noServer ? {} : { serverUrl: 'https://vault.firma.de' }); }, set(o, cb) { window.__log.push({ type: '__SET', o }); cb && cb(); } } },
+        tabs: { query(q, cb) { cb([{ id: 1, url: cfg.tabUrl || 'https://login.microsoftonline.com/' }]); },
+            sendMessage(id, m, cb) { window.__log.push(Object.assign({ __tab: id }, m)); cb && cb(); },
+            create(o, cb) { window.__log.push({ type: '__TAB', url: o.url }); cb && cb(); } },
+    };
+}
+(async () => {
+    const launch = { args: ['--no-sandbox', '--allow-file-access-from-files'] };
+    if (process.env.CHROMIUM_PATH) launch.executablePath = process.env.CHROMIUM_PATH;
+    const browser = await chromium.launch(launch);
+    for (const scheme of ['light', 'dark']) {
+        const ctx = await browser.newContext({ colorScheme: scheme, viewport: { width: 360, height: 600 }, deviceScaleFactor: 2 });
+        const page = await ctx.newPage();
+        const errs = [];
+        page.on('pageerror', e => { errs.push(e.message); console.log('PAGEERROR', e.message); });
+        await page.addInitScript(stubs);
+        const URL = POPUP;
+        const open = async (cfg, q) => { await page.goto('about:blank'); await page.goto(URL); await page.evaluate(c => sessionStorage.setItem('__cfg', JSON.stringify(c)), cfg); await page.goto(URL + (q || '')); await page.waitForTimeout(350); };
+        const shot = async name => { if (!OUT) return; const h = await page.evaluate(() => document.body.scrollHeight); await page.setViewportSize({ width: 360, height: Math.min(Math.max(h, 200), 900) }); await page.screenshot({ path: `${OUT}/${scheme}-${name}.png` }); await page.setViewportSize({ width: 360, height: 600 }); };
+        const log = t => page.evaluate(t => window.__log.filter(m => m.type === t), t);
+        const vis = sel => page.evaluate(s => { const el = document.querySelector(s); return !!el && getComputedStyle(el).display !== 'none' && el.offsetParent !== null; }, sel);
+        const T = n => scheme + ' ' + n;
+
+        // 1 Liste ohne Treffer
+        await open({});
+        ok(T('Liste: Fußzeile sichtbar'), await vis('#footer'));
+        ok(T('Liste: Zeilen per Tab erreichbar'), await page.evaluate(() => document.querySelector('#eList .entry').tabIndex === 0));
+        await page.focus('#search'); await page.keyboard.press('Tab');
+        ok(T('Tab springt in die Liste'), await page.evaluate(() => document.activeElement.classList.contains('entry')));
+        await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+        ok(T('Enter auf Zeile öffnet Eintrag'), await vis('#detailPanel'));
+        ok(T('Eintrag: Fußzeile verborgen'), !(await vis('#footer')));
+        await page.keyboard.press('Escape'); await page.waitForTimeout(100);
+        ok(T('Esc geht zurück zur Liste'), (await vis('#listWrap')) && !(await vis('#detailPanel')));
+        await shot('1-liste');
+
+        // 2 Treffer: Ein-Klick-Ausfüllen
+        await open({ match: true });
+        ok(T('Treffergruppe vorhanden'), await page.evaluate(() => document.querySelectorAll('.group.match .entry[data-act="fill"]').length === 2));
+        const groups = await page.evaluate(() => [...document.querySelectorAll('#eList .section-lbl')].map(l => l.textContent.trim()));
+        ok(T('Unter den Treffern folgt der übrige Tresor'), groups.length === 4 && /^Für diese Seite/.test(groups[0]) && groups[1] === 'Favoriten' && groups[2] === 'Zuletzt verwendet' && groups[3] === 'Weitere Einträge (5)', groups);
+        ok(T('Treffer stehen nicht doppelt in der Liste'), await page.evaluate(() => document.querySelectorAll('#eList .entry[data-id="1"]').length === 1 && document.querySelectorAll('#eList .entry[data-id="7"]').length === 1));
+        await shot('2-treffer');
+        await page.click('.group.match .entry >> nth=0'); await page.waitForTimeout(500);
+        const fills = await log('VAULT_FILL');
+        ok(T('Klick füllt direkt aus'), fills.length === 1 && fills[0].username === 'admin@firma.de' && fills[0].password === 'geheim' && fills[0].has_totp === true && fills[0].urls === 'https://login.microsoftonline.com', fills);
+        ok(T('Popup schließt nach dem Ausfüllen'), await page.evaluate(() => window.__closed === 1));
+        ok(T('Kein Eintrag geöffnet'), !(await vis('#detailPanel')));
+        // Pfeil öffnet Details
+        await open({ match: true });
+        await page.click('.group.match .entry >> nth=0 >> .entry-more'); await page.waitForTimeout(250);
+        ok(T('Pfeil öffnet Eintrag ohne Ausfüllen'), (await vis('#detailPanel')) && (await log('VAULT_FILL')).length === 0);
+        await page.click('#btnLoadFields'); await page.waitForTimeout(150);
+        await shot('3-eintrag');
+        // Langer Eintrag: der Inhalt rollt, „Ausfüllen" bleibt im Blick
+        const foot = await page.evaluate(() => {
+            const b = document.getElementById('btnDetailFill').getBoundingClientRect();
+            const body = document.querySelector('.detail-body');
+            return { inFoot: !!document.querySelector('.detail-ft #btnDetailFill'), bottom: b.bottom, scrolls: body.scrollHeight > body.clientHeight, page: document.documentElement.scrollHeight };
+        });
+        ok(T('Eintrag: Ausfüllen steht fest im Fuß'), foot.inFoot && foot.scrolls && foot.bottom <= 600 && foot.page <= 600, foot);
+        // Tasten U / P / T
+        await page.keyboard.press('u'); await page.waitForTimeout(80);
+        await page.keyboard.press('p'); await page.waitForTimeout(120);
+        await page.keyboard.press('t'); await page.waitForTimeout(80);
+        ok(T('U, P, T kopieren'), JSON.stringify(await page.evaluate(() => window.__clip)) === JSON.stringify(['admin@firma.de', 'geheim', '482913']), await page.evaluate(() => window.__clip));
+        // Zusatzfeld ohne Geheimnis kopieren (früher Fehler)
+        await page.click('#detailFields .fl-row >> nth=0 >> [data-act="copy"]'); await page.waitForTimeout(80);
+        ok(T('Zusatzfeld kopieren'), (await page.evaluate(() => window.__clip)).includes('4711-0815'));
+        // Passkey entfernen zweistufig
+        await page.click('#detailPasskeys [data-act="del"]'); await page.waitForTimeout(50);
+        ok(T('Passkey: erster Klick fragt nach'), (await log('PASSKEY_DELETE')).length === 0 && await page.evaluate(() => document.querySelector('#detailPasskeys [data-act="del"]').textContent === 'Wirklich?'));
+        await page.click('#detailPasskeys [data-act="del"]'); await page.waitForTimeout(80);
+        ok(T('Passkey: zweiter Klick löscht'), (await log('PASSKEY_DELETE')).length === 1);
+
+        // 4 Bearbeiten mit Ablaufdatum und Zusatzfeldern
+        await page.click('#btnDetailEdit'); await page.waitForTimeout(250);
+        ok(T('Formular: Beschriftungen'), await page.evaluate(() => [...document.querySelectorAll('#newEntryPanel label.f-lbl')].map(l => l.textContent).join('|')) === 'Titel|Ordner|Benutzername|Passwort|Adressen|2FA-Secret|Ablaufdatum|Notizen', await page.evaluate(() => [...document.querySelectorAll('#newEntryPanel label.f-lbl')].map(l => l.textContent).join('|')));
+        ok(T('Formular: Ordnerwahl sichtbar'), await vis('#neTarget'));
+        ok(T('Formular: Ablaufdatum vorbelegt'), await page.inputValue('#neExpires') === '2027-03-31');
+        ok(T('Formular: Fußzeile verborgen'), !(await vis('#footer')));
+        ok(T('Formular: Felder noch nicht geladen'), (await log('GET_FIELDS')).length === 1 && await vis('#btnLoadEditFields'));
+        await page.click('#btnLoadEditFields'); await page.waitForTimeout(150);
+        ok(T('Formular: zwei Feldzeilen'), await page.evaluate(() => document.querySelectorAll('#neFieldsList .cf-row').length === 2));
+        await page.click('#btnAddField');
+        await page.fill('#neFieldsList .cf-row >> nth=2 >> .cf-name', 'Vertrag');
+        await page.fill('#neFieldsList .cf-row >> nth=2 >> .cf-val', 'V-2026-17');
+        await page.fill('#neExpires', '2027-06-30');
+        await page.evaluate(() => document.querySelector('.panel-body').scrollTo(0, 9999));
+        await shot('4-bearbeiten');
+        // Esc mit Eingaben schließt nicht
+        await page.keyboard.press('Escape'); await page.waitForTimeout(80);
+        ok(T('Esc verwirft Eingaben nicht'), await vis('#newEntryPanel'));
+        await page.click('#btnSaveNew'); await page.waitForTimeout(250);
+        const upd = await log('UPDATE_ENTRY');
+        ok(T('Speichern sendet Ablaufdatum und Felder'), upd.length === 1 && upd[0].entry.expires_at === '2027-06-30' && upd[0].entry.fields.length === 3 && upd[0].entry.fields[1].is_secret === true && upd[0].entry.fields[2].name === 'Vertrag', upd);
+
+        // Bearbeiten ohne Änderung: nichts davon senden
+        await open({ match: true });
+        await page.click('.group.match .entry >> nth=0 >> .entry-more'); await page.waitForTimeout(200);
+        await page.click('#btnDetailEdit'); await page.waitForTimeout(200);
+        await page.click('#btnSaveNew'); await page.waitForTimeout(200);
+        const upd2 = await log('UPDATE_ENTRY');
+        ok(T('Unverändert: weder Ablaufdatum noch Felder'), upd2.length === 1 && !('expires_at' in upd2[0].entry) && !('fields' in upd2[0].entry), upd2);
+
+        // 5 Neu
+        await open({});
+        await page.click('#btnNew'); await page.waitForTimeout(250);
+        ok(T('Neu: Ablage wählbar'), (await vis('#neTarget')) && await page.evaluate(() => document.getElementById('neTargetLbl').textContent === 'Ablegen in' && document.getElementById('neTarget').options.length === 4));
+        ok(T('Neu: Feld hinzufügen sichtbar'), await vis('#btnAddField'));
+        await shot('5-neu');
+        await page.keyboard.press('Escape'); await page.waitForTimeout(80);
+        ok(T('Esc ohne Eingaben schließt Formular'), !(await vis('#newEntryPanel')) && await vis('#footer'));
+
+        // 6 Löschen mit Rückgängig (Server 4)
+        await page.click('#eList .entry >> nth=3'); await page.waitForTimeout(200);
+        await page.click('#btnDetailDelete'); await page.waitForTimeout(300);
+        ok(T('Löschen ohne Rückfrage'), (await log('DELETE_ENTRY')).length === 1);
+        ok(T('Meldung mit Rückgängig'), await vis('#toastAction'));
+        await shot('6-rueckgaengig');
+        await page.click('#toastAction'); await page.waitForTimeout(250);
+        ok(T('Rückgängig stellt wieder her'), (await log('RESTORE_ENTRY')).length === 1);
+
+        // 7 Löschen mit älterem Server: zweistufig
+        await open({ api: 3 });
+        await page.click('#eList .entry >> nth=3'); await page.waitForTimeout(200);
+        await page.click('#btnDetailDelete'); await page.waitForTimeout(80);
+        ok(T('Alt: erster Klick fragt nach'), (await log('DELETE_ENTRY')).length === 0 && await page.evaluate(() => document.getElementById('btnDetailDelete').textContent === 'Wirklich löschen?'));
+        await page.click('#btnDetailDelete'); await page.waitForTimeout(250);
+        ok(T('Alt: zweiter Klick löscht, kein Rückgängig'), (await log('DELETE_ENTRY')).length === 1 && !(await vis('#toastAction')));
+        await page.click('#eList .entry >> nth=0'); await page.waitForTimeout(200);
+        await page.click('#btnDetailEdit'); await page.waitForTimeout(200);
+        ok(T('Alt: kein Ablaufdatum, keine Zusatzfelder im Formular'), !(await vis('#neExpiresBox')) && !(await vis('#neFieldsBox')));
+
+        // 8 Fremde Domain: Warnung, zweiter Klick füllt
+        await open({ tabUrl: 'https://example.org/login' });
+        await page.click('#eList .entry >> nth=0'); await page.waitForTimeout(200);
+        await page.click('#btnDetailFill'); await page.waitForTimeout(250);
+        ok(T('Fremde Domain: Warnung statt Ausfüllen'), (await vis('#detailFillWarn')) && (await log('VAULT_FILL')).length === 0);
+        await shot('7-fremde-domain');
+        await page.click('#btnDetailFill'); await page.waitForTimeout(250);
+        ok(T('Fremde Domain: zweiter Klick füllt'), (await log('VAULT_FILL')).length === 1);
+
+        // 9 Sperrschirm
+        await open({ locked: true });
+        ok(T('Gesperrt: Sperrschirm ohne Fußzeile'), (await vis('#lockScreen')) && !(await vis('#footer')) && !(await vis('#searchWrap')));
+        await shot('8-gesperrt');
+        await page.click('#btnLockOptions');
+        ok(T('Gesperrt: Einstellungen erreichbar'), (await log('__OPTIONS')).length === 1);
+
+        // 10 Ersteinrichtung
+        await open({ status: { ok: false, reason: 'not_configured' }, noServer: true });
+        ok(T('Einrichtung sichtbar'), (await vis('#setupPanel')) && !(await vis('#footer')));
+        await shot('9-einrichtung');
+        await page.fill('#setupUrl', 'http://opennit.firma.de'); await page.click('#btnSetupLogin'); await page.waitForTimeout(80);
+        ok(T('Einrichtung: http abgelehnt'), (await log('__SET')).length === 0 && await page.evaluate(() => document.getElementById('setupMsg').textContent.includes('https://')));
+        await page.fill('#setupUrl', 'opennit.firma.de/'); await page.keyboard.press('Enter'); await page.waitForTimeout(120);
+        const set = await log('__SET'); const tab = await log('__TAB');
+        ok(T('Einrichtung: Adresse gespeichert, Anmeldung geöffnet'), set.length === 1 && set[0].o.serverUrl === 'https://opennit.firma.de' && tab.length === 1 && tab[0].url.endsWith('options.html?login=1'), { set, tab });
+
+        // 11 Keine Verbindung
+        await open({ status: { ok: false, reason: 'network_error' }, offline: true });
+        ok(T('Offline: Hinweis mit erneutem Versuch'), (await vis('#btnRetry')) && !(await vis('#footer')));
+        await shot('10-offline');
+
+        // 12 Eigenes Fenster: nach dem Entsperren schließen
+        await open({ locked: true }, '?window=1');
+        await page.fill('#lockPin', '1234'); await page.click('#lockSubmit'); await page.waitForTimeout(150);
+        ok(T('Fenster schließt nach dem Entsperren'), await page.evaluate(() => window.__closed === 1));
+
+        ok(T('keine Seitenfehler'), errs.length === 0, errs);
+        await ctx.close();
+    }
+    await browser.close();
+    process.exit(t.finish() ? 0 : 1);
+})().catch(e => { console.error(e); process.exit(1); });

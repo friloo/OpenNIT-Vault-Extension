@@ -119,7 +119,7 @@
             const b = document.createElement('button');
             b.textContent = d.label;
             if (d.primary) b.className = 'p';
-            b.addEventListener('click', d.onClick);
+            b.addEventListener('click', ev => { if (ev.isTrusted) d.onClick(ev); });
             row.appendChild(b);
         });
         dlg.body.appendChild(row);
@@ -184,8 +184,9 @@
                     it.innerHTML = monogram(k.title) + '<span class="ti"><b>' + esc(k.title) + '</b><span>' + esc(k.user_display || k.user_name || '') + '</span></span>'
                         + (k.team_name ? '<span class="team">' + esc(k.team_name) + '</span>' : '');
                     const pick = () => { d.close(); choose(k).then(resolve); };
-                    it.addEventListener('click', pick);
-                    it.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+                    // Nur echte Klicks und Tastendrücke wählen einen Passkey.
+                    it.addEventListener('click', e => { if (e.isTrusted) pick(); });
+                    it.addEventListener('keydown', e => { if (e.isTrusted && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(); } });
                     listEl.appendChild(it);
                 });
                 buttons(d, [

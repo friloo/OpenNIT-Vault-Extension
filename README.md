@@ -101,6 +101,16 @@ Kopie der Erweiterung gibt es in OpenNIT nicht mehr.
 ./build.sh          # erzeugt dist/opennit-vault-<version>.zip aus extension/
 ```
 
+## Tests
+
+```bash
+npm ci
+npx playwright install chromium
+npm test            # Syntax, Popup und die echte Erweiterung in Chromium
+```
+
+Was die Tests abdecken, steht in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#tests).
+
 ## Sicherheit & Datenschutz
 
 - Kein Remote-Code, keine Telemetrie, keine Drittanbieter-Server.

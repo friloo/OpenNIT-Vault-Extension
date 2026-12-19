@@ -25,7 +25,7 @@ Die Erweiterung ist ein **Manifest-V3-Client** ohne eigenen Server. Sie besteht 
 | Datei | Rolle |
 |-------|-------|
 | `background.js` | Zentrale Logik: API-Aufrufe, 5-Minuten-Cache, **Lock-Gate**, Favicon-Cache (Data-URLs), Zwischenablage-Timer. Alle Secrets fließen hier durch. |
-| `content.js` | Wird auf jeder Seite ausgeführt. Erkennt Benutzer-/Passwort-/OTP-Felder (inkl. Shadow-DOM, mehrstufige Logins, segmentierte OTP-Felder), zeigt das Vorschlags-Dropdown und füllt Felder framework-kompatibel (React/Vue/Angular). |
+| `content.js` | Wird auf jeder Seite und in jedem eingebetteten Rahmen ausgeführt (`all_frames`). Erkennt Benutzer-/Passwort-/OTP-Felder (inkl. Shadow-DOM, mehrstufige Logins, segmentierte OTP-Felder), zeigt das Vorschlags-Dropdown und füllt Felder framework-kompatibel (React/Vue/Angular). |
 | `popup.html` / `popup.js` | Toolbar-Popup: Liste, Suche, Detailansicht, Anlegen + Generator, PIN-Schirm. |
 | `options.html` / `options.js` | Einstellungen: Server-URL, SSO-Anmeldung, PIN-Sperrdauer, Zwischenablage. |
 | `offscreen.html` / `offscreen.js` | Minimaldokument, das ausschließlich die Zwischenablage beschreibt bzw. leert (MV3-konform). |
@@ -41,17 +41,18 @@ Die Erweiterung ist ein **Manifest-V3-Client** ohne eigenen Server. Sie besteht 
 
 | Typ | Von → Nach | Zweck |
 |-----|-----------|-------|
-| `CHECK_STATUS` | popup/content → bg | Token prüfen, App-Name/User, `pin_enabled` |
+| `CHECK_STATUS` | popup/options/bridge → bg | Token prüfen, App-Name/User, `pin_enabled` |
+| `GET_LABEL` | content → bg | Name der Instanz für den Kopf der Vorschlagsliste, aus dem Sitzungsspeicher; höchstens eine Serveranfrage je Lebensdauer des Workers |
 | `GET_LOCK` / `DO_UNLOCK` / `LOCK_NOW` | popup → bg | PIN-Sperre abfragen/entsperren/sperren |
-| `GET_ENTRIES` / `GET_MATCHING_ENTRIES` | popup/content → bg | Einträge (alle / passend zur URL) |
-| `GET_PASSWORD` / `GET_TOTP` | popup/content → bg | Secret **on demand** |
+| `GET_ENTRIES` / `GET_MATCHING_ENTRIES` | popup/content → bg | Einträge (alle / passend zur URL). Für Anfragen aus Seiten zählt die vom Browser gemeldete Adresse des Rahmens (`sender.url`). Gesperrt enthält die Antwort `known`: gibt es für die Adresse einen Eintrag (`true`/`false`, `null` ohne Wissen aus dieser Sitzung) |
+| `GET_PASSWORD` / `GET_TOTP` | popup/content → bg | Secret **on demand**. Eine Seite erhält ein Passwort nur, wenn der Eintrag zu ihrer Adresse gehört; ein eingebetteter Rahmen auch den 2FA-Code nur dann |
 | `CREATE_ENTRY` / `UPDATE_ENTRY` / `DELETE_ENTRY` | popup → bg | Eintrag anlegen / ändern / löschen (in den Papierkorb) |
 | `RESTORE_ENTRY` | popup → bg | Eben gelöschten Eintrag zurückholen („Rückgängig", Server ≥ 4) |
 | `OPEN_POPUP` | content → bg | Popup öffnen (Klick auf „Tresor gesperrt" in der Vorschlagsliste); lässt der Browser das nicht zu, öffnet sich `popup.html?window=1` als Fenster |
 | `VAULT_UNLOCKED` | bg → content | Der Tresor wurde entsperrt: Vorschläge im fokussierten Anmeldefeld neu laden |
-| `SET_PENDING_FILL` / `TAKE_PENDING_FILL` | content → bg | Passwort für den zweiten Login-Schritt hinterlegen bzw. abholen (nur im Speicher, je Tab) |
+| `SET_PENDING_FILL` / `TAKE_PENDING_FILL` | content → bg | Passwort für den zweiten Login-Schritt hinterlegen bzw. abholen (nur im Speicher, je Tab und Rahmen; ein eingebetteter Rahmen bekommt ihn nur zurück, solange er auf demselben Host bleibt) |
 | `GET_FAVICON` | popup/content → bg | Favicon als Data-URL (serverseitig gecacht) |
-| `VAULT_FILL` | popup → content | Aktives Tab-Formular ausfüllen |
+| `VAULT_FILL` | popup/bg → content | Aktives Tab-Formular ausfüllen. Trägt die Adressen des Eintrags (`urls`): Die Hauptseite füllt immer aus, ein eingebetteter Rahmen nur, wenn seine eigene Adresse dazu passt |
 | `SCHEDULE_CLIP_CLEAR` | popup/content → bg | Zwischenablage-Leerung planen |
 | `CLIP_WRITE` | content → bg | In die Zwischenablage schreiben, wenn die Seite selbst keinen Zugriff bekommt |
 | `GET_API_VERSION` / `GET_TARGETS` / `GET_HEALTH` | popup/content → bg | Serverstand; Ziele (Ordner/Teams); Passwort-Gesundheit (5 Min gecacht) |
@@ -137,6 +138,51 @@ Der Client spiegelt den Zustand nur (PIN-Schirm) – die eigentliche Durchsetzun
 **gestohlener Token allein wertlos** ist. Der Client hält seinen Entsperr-Status zusätzlich in
 `chrome.storage.session` (verfällt beim Schließen des Browsers). Die Einstellung „PIN-Sperre" legt nur die
 Fensterdauer fest; „Bis der Browser geschlossen wird" nutzt ein langes Serverfenster + Client-Sitzungsende.
+
+## Elemente auf der Webseite
+
+Vorschlagsliste und 2FA-Hinweis hängen als leere Hülle im Dokument, ihr Inhalt liegt in einem **geschlossenen
+Shadow-DOM**. Skripte der Seite sehen weder Titel noch Benutzernamen oder Codes und können keine Zeile ansteuern.
+
+- Eine Zeile reagiert nur auf echte Ereignisse (`event.isTrusted`): linke Maustaste oder Enter nach den
+  Pfeiltasten. Dasselbe gilt für die Passkey-Dialoge und den Speichern-Hinweis.
+- Nach dem Erscheinen nimmt die Liste 250 ms lang keinen Klick an. Lage und Sichtbarkeit der Hülle stehen
+  mit `!important` im Element; macht die Seite sie per Skript unsichtbar, zählt der Klick nicht.
+- Diese Maßnahmen erschweren untergeschobene Klicks, schließen sie aber nicht vollständig aus: Eine Seite
+  kann die Liste mit eigenen Elementen überdecken. Ausgefüllt wird in jedem Fall nur ein Eintrag, der zur
+  Adresse der Seite gehört.
+
+### Eingebettete Rahmen
+
+`content.js` läuft in jedem Rahmen, `passkey-bridge.js` nur in der Hauptseite. Ein Rahmen arbeitet
+ausschließlich mit Einträgen seiner eigenen Adresse: Vorschläge, Ausfüllen aus dem Popup und über das
+Tastenkürzel, hinterlegte Passwörter für den zweiten Schritt und 2FA-Codes. Das neue Passwort
+(„Starkes Passwort erzeugen"), der Speichern-Hinweis und Passkeys bleiben der Hauptseite vorbehalten. In sehr
+kleinen Rahmen kann die Liste vom Rand des Rahmens abgeschnitten sein.
+
+### Hinweis „Tresor gesperrt"
+
+Nach jedem Lesen der Einträge merkt sich der Worker die Hosts, für die es Einträge gibt (`knownHosts` in
+`chrome.storage.session`: nur Arbeitsspeicher, endet mit dem Browser, beim Abmelden gelöscht). Gesperrt
+erscheint der Hinweis damit nur auf Seiten mit Eintrag. Ohne dieses Wissen entscheidet das Inhaltsskript
+vorsichtig anhand des Formulars. Die Liste enthält keine Titel, Benutzernamen oder Geheimnisse.
+
+## Tests
+
+```bash
+npm ci
+npx playwright install chromium
+npm test
+```
+
+| Datei | Prüft |
+|-------|-------|
+| `tests/popup.test.js` | Popup mit nachgestellten `chrome.*`-Schnittstellen, hell und dunkel: Liste, Ein-Klick-Ausfüllen, Formular, Löschen mit Rückgängig, ältere Serverstände, Ersteinrichtung, fehlende Verbindung. Mit `SHOTS_DIR=<Ordner>` entstehen Bildschirmfotos. |
+| `tests/extension.test.js` | Die entpackte Erweiterung in Chromium gegen einen nachgestellten OpenNIT-Server: Schutz der Vorschlagsliste, Rahmen, Sperrhinweis, Zähler, Einstellungen. |
+| `tests/run.js` | Syntax aller Skripte, Manifest, dann beide Tests (`npm test`). |
+
+`.github/workflows/tests.yml` führt `npm test` bei jedem Pull Request und auf `main` aus. `CHROMIUM_PATH`
+gibt bei Bedarf ein anderes Chromium vor.
 
 ## Sicherheitsprinzipien
 

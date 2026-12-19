@@ -51,7 +51,9 @@ select.form-control { cursor: pointer; }
 .note.ok, .save-ok { color: var(--ok-ink); font-size: 12.5px; font-weight: 500; }
 .note.warn { color: var(--warn-ink); }
 .note.bad { color: var(--danger); }
-#statusMsg:empty, #ssoMsg:empty, #savedMsg:empty, #savedSecMsg:empty { display: none; }
+#statusMsg:empty, #ssoMsg:empty, #savedMsg:empty, #savedSecMsg:empty, #savedViewMsg:empty { display: none; }
+.save-row { min-height: 18px; }
+.save-row:has(#savedViewMsg:empty) { display: none; }
 #serverCompat { display: none; padding: 10px 12px; border-radius: 8px; background: var(--surface); }
 #serverCompat.ok { background: var(--ok-bg); }
 #serverCompat.warn { background: var(--warn-bg); }
@@ -123,10 +125,7 @@ select.form-control { cursor: pointer; }
                 <label class="control-label check"><input type="checkbox" id="totpAutoCopy" checked> 2FA-Code beim Anmelden bereitlegen</label>
                 <span class="form-text">Nach dem Ausf&uuml;llen eines Eintrags mit 2FA wird beim n&auml;chsten 2FA-Feld, auch auf einer Folgeseite, automatisch ein frischer Code in die Zwischenablage gelegt. Einf&uuml;gen gen&uuml;gt dann mit <code>Strg&nbsp;+&nbsp;V</code>.</span>
             </div>
-            <div class="btn-row">
-                <button class="btn btn-primary btn-sm" id="btnSaveSec">Speichern</button>
-                <span id="savedSecMsg"></span>
-            </div>
+            <div class="save-row"><span class="form-text">&Auml;nderungen gelten sofort. Eine neue Sperrdauer sperrt den Tresor einmal.</span> <span id="savedSecMsg" role="status"></span></div>
         </div>
     </section>
 
@@ -149,6 +148,7 @@ select.form-control { cursor: pointer; }
                 <label class="control-label check"><input type="checkbox" id="showBadge" checked> Anzahl passender Eintr&auml;ge am Symbol zeigen</label>
                 <span class="form-text">Am Symbol der Erweiterung steht, wie viele Eintr&auml;ge es f&uuml;r die ge&ouml;ffnete Seite gibt. Bei gesperrtem Tresor bleibt das Symbol leer.</span>
             </div>
+            <div class="save-row"><span id="savedViewMsg" role="status"></span></div>
         </div>
     </section>
 

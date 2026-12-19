@@ -182,10 +182,44 @@ async function fetchEntries(force = false) {
         const data = await res.json();
         if (data.ok) {
             cachedEntries = data.entries; cacheTime = Date.now();
+            rememberKnownHosts(cachedEntries);
             return { entries: cachedEntries, locked: false };
         }
     } catch (e) { /* ignore */ }
     return { entries: null, locked: false };
+}
+
+// Adressen, für die es Einträge gibt – damit der Hinweis „Tresor gesperrt" nur dort
+// erscheint, wo auch etwas zu holen ist. Die Liste enthält ausschließlich Hosts,
+// liegt im Sitzungsspeicher (nur Arbeitsspeicher) und endet mit dem Browser.
+function rememberKnownHosts(entries) {
+    const hosts = new Set();
+    (entries || []).forEach(e => VaultUrl.list(e.url).forEach(u => {
+        const h = VaultUrl.host(u).replace(/^\*\./, '');
+        if (h) hosts.add(h);
+    }));
+    chrome.storage.session.set({ knownHosts: Array.from(hosts) }).catch(() => {});
+}
+/** @return {Promise<boolean|null>} true/false, oder null ohne Wissen aus dieser Sitzung */
+async function hostKnown(url) {
+    try {
+        const sess = await chrome.storage.session.get(['knownHosts']);
+        if (!Array.isArray(sess.knownHosts)) return null;
+        return VaultUrl.matches(sess.knownHosts, url);
+    } catch (e) { return null; }
+}
+
+// Anfragen aus Webseiten kommen von Content-Scripts; `sender.url` setzt der Browser
+// und ist die Adresse des anfragenden Rahmens. Eigene Seiten der Erweiterung
+// (Popup, Einstellungen) sind davon ausgenommen.
+function fromWebPage(sender) {
+    if (!sender || !sender.tab) return false;
+    return !String(sender.url || '').startsWith(chrome.runtime.getURL(''));
+}
+async function entryMatchesSender(entryId, sender) {
+    const r = await fetchEntries();
+    const e = (r.entries || []).find(x => String(x.id) === String(entryId));
+    return !!e && VaultUrl.matches(e.url, sender.url || '');
 }
 
 /**
@@ -571,7 +605,7 @@ async function fillFromShortcut() {
     const e = matches[0];
     const pw = await fetchPassword(e.id);
     try {
-        await chrome.tabs.sendMessage(tab.id, { type: 'VAULT_FILL', id: e.id, username: e.username || '', password: pw || '', has_totp: !!e.has_totp });
+        await chrome.tabs.sendMessage(tab.id, { type: 'VAULT_FILL', id: e.id, username: e.username || '', password: pw || '', has_totp: !!e.has_totp, urls: e.url || '' });
     } catch (err) { await openVault(); }
 }
 if (chrome.commands && chrome.commands.onCommand) {
@@ -626,21 +660,33 @@ async function fetchFavicon(entryId) {
 // Speicher des Service Workers – niemals in `chrome.storage`, das auf die
 // Festplatte geschrieben wird. Je Tab ein Auftrag, mit harter Verfallszeit.
 const PENDING_FILL_TTL = 30 * 1000;
-const pendingFills = new Map(); // tabId -> { id, pw, user, ts }
+const pendingFills = new Map(); // "tabId:frameId" -> { id, pw, user, host, ts }
 
-function setPendingFill(tabId, data) {
-    if (tabId == null) return;
-    pendingFills.set(tabId, Object.assign({ ts: Date.now() }, data));
+function fillKey(sender) {
+    if (!sender || !sender.tab || sender.tab.id == null) return null;
+    return sender.tab.id + ':' + (sender.frameId || 0);
 }
-function takePendingFill(tabId) {
-    if (tabId == null) return null;
-    const p = pendingFills.get(tabId);
+function setPendingFill(sender, data) {
+    const key = fillKey(sender);
+    if (!key) return;
+    pendingFills.set(key, Object.assign({ ts: Date.now(), host: VaultUrl.host(sender.url || '') }, data));
+}
+// Ein Auftrag gehört dem Rahmen, der ihn hinterlegt hat. Ein eingebetteter Rahmen
+// bekommt ihn nur zurück, solange er auf demselben Host geblieben ist.
+function takePendingFill(sender) {
+    const key = fillKey(sender);
+    if (!key) return null;
+    const p = pendingFills.get(key);
     if (!p) return null;
-    pendingFills.delete(tabId);
-    return (Date.now() - p.ts > PENDING_FILL_TTL) ? null : p;
+    pendingFills.delete(key);
+    if (Date.now() - p.ts > PENDING_FILL_TTL) return null;
+    if (sender.frameId && VaultUrl.host(sender.url || '') !== p.host) return null;
+    return { id: p.id, pw: p.pw, user: p.user };
 }
 function clearPendingFills() { pendingFills.clear(); }
-chrome.tabs.onRemoved.addListener(tabId => pendingFills.delete(tabId));
+chrome.tabs.onRemoved.addListener(tabId => {
+    for (const key of Array.from(pendingFills.keys())) if (key.startsWith(tabId + ':')) pendingFills.delete(key);
+});
 
 // ── Zwischenablage automatisch leeren (Offscreen) ───────────────────────────
 async function scheduleClipClear(text) {
@@ -678,10 +724,23 @@ async function checkStatus() {
         }
         if (data && data.ok) {
             serverApiVersion = Number(data.api_version || 0);
-            await chrome.storage.session.set({ apiVersion: serverApiVersion });
+            await chrome.storage.session.set({ apiVersion: serverApiVersion, appName: String(data.app_name || '') });
         }
         return data;
     } catch { return { ok: false, reason: 'network_error' }; }
+}
+
+// Name der Instanz für die Vorschlagsliste. Jede Seite und jeder Rahmen fragt
+// danach – deshalb aus dem Sitzungsspeicher, und höchstens eine Anfrage an den
+// Server je Lebensdauer des Workers.
+let labelRequest = null;
+async function getLabel() {
+    try {
+        const sess = await chrome.storage.session.get(['appName']);
+        if (typeof sess.appName === 'string') return sess.appName;
+    } catch (e) { /* ignore */ }
+    if (!labelRequest) labelRequest = checkStatus().then(d => (d && d.ok && d.app_name) ? String(d.app_name) : '', () => '');
+    return labelRequest;
 }
 
 // ── Message Handler ──────────────────────────────────────────────────────────
@@ -692,9 +751,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return true;
     }
     if (msg.type === 'GET_MATCHING_ENTRIES') {
-        fetchEntries().then(r => {
-            const matched = (r.entries || []).filter(e => VaultUrl.matches(e.url, msg.url));
-            sendResponse({ entries: matched, locked: r.locked });
+        // Für Anfragen aus Seiten zählt die vom Browser gemeldete Adresse des Rahmens.
+        const pageUrl = fromWebPage(sender) && sender.url ? sender.url : msg.url;
+        fetchEntries().then(async r => {
+            const matched = (r.entries || []).filter(e => VaultUrl.matches(e.url, pageUrl));
+            sendResponse({ entries: matched, locked: r.locked, known: r.locked ? await hostKnown(pageUrl) : null });
         });
         return true;
     }
@@ -703,8 +764,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'DELETE_ENTRY') { deleteEntry(msg.id).then(sendResponse); return true; }
     if (msg.type === 'RESTORE_ENTRY') { restoreEntry(msg.id).then(sendResponse); return true; }
     if (msg.type === 'OPEN_POPUP') { openVault().then(() => sendResponse({ ok: true })); return true; }
-    if (msg.type === 'GET_PASSWORD') { fetchPassword(msg.id).then(password => sendResponse({ password })); return true; }
-    if (msg.type === 'GET_TOTP') { fetchTotp(msg.id).then(result => sendResponse(result)); return true; }
+    if (msg.type === 'GET_PASSWORD') {
+        // Eine Webseite erhält nur Passwörter von Einträgen, die zu ihrer Adresse gehören.
+        (async () => {
+            if (fromWebPage(sender) && !(await entryMatchesSender(msg.id, sender))) return null;
+            return fetchPassword(msg.id);
+        })().then(password => sendResponse({ password }));
+        return true;
+    }
+    if (msg.type === 'GET_TOTP') {
+        // Der Code für den zweiten Schritt darf der Hauptseite folgen (Weiterleitung
+        // zum Anmeldedienst); ein eingebetteter Rahmen bekommt ihn nur für eigene Einträge.
+        (async () => {
+            if (fromWebPage(sender) && sender.frameId && !(await entryMatchesSender(msg.id, sender))) return null;
+            return fetchTotp(msg.id);
+        })().then(result => sendResponse(result));
+        return true;
+    }
+    if (msg.type === 'GET_LABEL') { getLabel().then(app_name => sendResponse({ app_name })); return true; }
     if (msg.type === 'GET_FAVICON') { fetchFavicon(msg.id).then(dataUrl => sendResponse({ dataUrl })); return true; }
     if (msg.type === 'GET_LOCK') {
         Promise.all([lockSettings(), isUnlocked()]).then(([s, unlocked]) => sendResponse({ required: lockRequired(s), unlocked }));
@@ -713,11 +790,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'DO_UNLOCK') { doUnlock(msg.pin || '').then(sendResponse); return true; }
     if (msg.type === 'LOCK_NOW') { clearUnlocked().then(() => sendResponse({ ok: true })); return true; }
     if (msg.type === 'SET_PENDING_FILL') {
-        setPendingFill(sender.tab?.id, { id: msg.id, pw: msg.pw || '', user: msg.user || '' });
+        setPendingFill(sender, { id: msg.id, pw: msg.pw || '', user: msg.user || '' });
         sendResponse({ ok: true });
         return true;
     }
-    if (msg.type === 'TAKE_PENDING_FILL') { sendResponse({ fill: takePendingFill(sender.tab?.id) }); return true; }
+    if (msg.type === 'TAKE_PENDING_FILL') { sendResponse({ fill: takePendingFill(sender) }); return true; }
     if (msg.type === 'CLIP_WRITE') { writeClipboard(msg.text || '').then(() => sendResponse({ ok: true })); return true; }
     if (msg.type === 'SCHEDULE_CLIP_CLEAR') { scheduleClipClear(msg.text || ''); sendResponse({ ok: true }); return true; }
     if (msg.type === 'CHECK_STATUS') { checkStatus().then(sendResponse); return true; }
@@ -751,8 +828,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'TAKE_PENDING_CAPTURE') { evaluateCapture(sender.tab?.id).then(r => sendResponse({ capture: r })); return true; }
     if (msg.type === 'CAPTURE_DECISION') { decideCapture(sender.tab?.id, msg.decision).then(sendResponse); return true; }
     if (msg.type === 'CLEAR_CACHE') {
-        cachedEntries = null; cacheTime = 0; faviconCache.clear(); serverApiVersion = null;
-        chrome.storage.session.remove('apiVersion', () => { void chrome.runtime.lastError; refreshTabUi(); });
+        cachedEntries = null; cacheTime = 0; faviconCache.clear(); serverApiVersion = null; labelRequest = null;
+        chrome.storage.session.remove(['apiVersion', 'appName', 'knownHosts'], () => { void chrome.runtime.lastError; refreshTabUi(); });
         sendResponse({ ok: true });
         return true;
     }
