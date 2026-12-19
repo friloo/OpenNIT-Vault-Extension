@@ -15,7 +15,7 @@
     const REQ = '__onv_passkey_req__';
     const RES = '__onv_passkey_res__';
     const HOST_ID = '__onv_passkey_ui__';
-    let appLabel = 'OpenNIT Vault';
+    let appLabel = '';   // Name der Instanz, rechts im Kopf der Dialoge
     let apiVersion = null;
     const active = new Map(); // id -> { close() }
 
@@ -48,39 +48,35 @@
     }
 
     // ── Oberfläche (Shadow DOM, seitenneutral) ─────────────────────────────
-    const CSS = `
-        :host { all: initial; }
-        .ov { position: fixed; inset: 0; background: rgba(15,18,30,.45); z-index: 2147483647; display: flex; align-items: center; justify-content: center;
-              font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; font-size: 13px; color: #1f2330; }
-        .card { width: 360px; max-width: calc(100vw - 32px); background: #fff; border-radius: 14px; box-shadow: 0 18px 48px rgba(31,35,48,.35); overflow: hidden; }
-        .hd { padding: 11px 15px; background: linear-gradient(135deg,#4f46e5 0%,#5b6ee8 45%,#3c8dbc 100%); color: #fff; font-weight: 700; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; display: flex; align-items: center; gap: 8px; }
-        .bd { padding: 14px 15px 12px; }
-        .t { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
-        .s { color: #5b6478; font-size: 12px; margin-bottom: 10px; line-height: 1.45; }
-        .it { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border: 1.5px solid #e3e6ef; border-radius: 10px; cursor: pointer; margin-bottom: 6px; background: #fff; }
-        .it:hover, .it:focus { border-color: #4f46e5; background: #f5f6fb; outline: none; }
-        .mono { width: 26px; height: 26px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; flex-shrink: 0; }
-        .ti { flex: 1; min-width: 0; } .ti b { display: block; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .ti span { display: block; color: #79839a; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .team { font-size: 9px; background: #ede9fe; color: #6d28d9; border-radius: 5px; padding: 1.5px 6px; font-weight: 700; flex-shrink: 0; }
-        select, input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1.5px solid #e3e6ef; border-radius: 9px; font: inherit; font-size: 12.5px; background: #fff; color: #1f2330; margin-bottom: 8px; }
-        label { display: block; font-size: 11px; color: #5b6478; margin: 4px 0 3px; }
-        .row { display: flex; gap: 8px; margin-top: 10px; }
-        button { flex: 1; padding: 9px 10px; border-radius: 9px; border: 1.5px solid #e3e6ef; background: #fff; font: inherit; font-size: 12px; font-weight: 600; color: #5b6478; cursor: pointer; }
-        button:hover { background: #f5f6fb; }
-        button.p { background: #4f46e5; border-color: #4f46e5; color: #fff; } button.p:hover { background: #4338ca; }
-        .lk { display: flex; gap: 8px; align-items: center; background: #fff7ed; color: #9a3412; border-radius: 9px; padding: 9px 11px; font-size: 12px; margin-bottom: 8px; }
-        @media (prefers-color-scheme: dark) {
-            .ov { color: #e6e8ef; background: rgba(0,0,0,.6); }
-            .card { background: #1e2130; box-shadow: 0 18px 48px rgba(0,0,0,.6); }
-            .s, label, button { color: #9aa3b5; }
-            .it { border-color: #2e3243; background: #1e2130; } .it:hover, .it:focus { background: #262a3a; border-color: #a5b4fc; }
-            .ti span { color: #9aa3b5; } .team { background: #3b2f6b; color: #c4b5fd; }
-            select, input { background: #15171f; color: #e6e8ef; border-color: #2e3243; }
-            button { background: #1e2130; border-color: #2e3243; } button:hover { background: #262a3a; }
-            button.p { background: #4f46e5; color: #fff; border-color: #4f46e5; }
-            .lk { background: #3b2a12; color: #fdba74; }
-        }
+    // Farben aus theme.js als CSS-Variablen; sie folgen dem Farbschema des Systems.
+    const CSS = ':host { all: initial; }' + VaultTheme.cssVars('.ov') + `
+        .ov { position: fixed; inset: 0; background: var(--veil); z-index: 2147483647; display: flex; align-items: center; justify-content: center;
+              font-family: ` + VaultTheme.FONT + `; font-size: 13px; line-height: 1.35; color: var(--ink); }
+        .card { width: 360px; max-width: calc(100vw - 32px); background: var(--bg); border-radius: 10px; box-shadow: var(--shadow); overflow: hidden; }
+        .hd { padding: 10px 14px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
+        .hd .logo { display: inline-flex; background: var(--logo-bg); padding: var(--logo-pad); border-radius: 4px; }
+        .hd .logo img { display: block; }
+        .hd .v { font-size: 12.5px; font-weight: 600; color: var(--brand); }
+        .hd .k { margin-left: auto; font-size: 12px; color: var(--muted); }
+        .bd { padding: 14px; }
+        .t { font-weight: 600; font-size: 15px; margin-bottom: 4px; }
+        .s { color: var(--muted); font-size: 12.5px; margin-bottom: 12px; }
+        .list { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+        .it { display: flex; align-items: center; gap: 11px; padding: 10px 12px; cursor: pointer; }
+        .it + .it { border-top: 1px solid var(--line); }
+        .it:hover { background: var(--hover); }
+        .it:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--brand); }
+        .mono { width: 32px; height: 32px; border-radius: 8px; background: var(--surface); color: var(--tag-ink); display: inline-flex; align-items: center; justify-content: center; font-weight: 600; flex-shrink: 0; }
+        .ti { flex: 1; min-width: 0; } .ti b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .ti span { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .team { font-size: 11px; font-weight: 500; background: var(--tag-bg); color: var(--tag-ink); border-radius: 10px; padding: 2px 8px; flex-shrink: 0; }
+        select, input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; font: inherit; background: var(--bg); color: var(--ink); margin-bottom: 8px; }
+        label { display: block; font-size: 12px; color: var(--muted); margin: 4px 0 3px; }
+        .row { display: flex; gap: 8px; margin-top: 12px; justify-content: flex-end; }
+        button { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--bg); font: inherit; font-size: 12.5px; color: var(--tag-ink); cursor: pointer; white-space: nowrap; }
+        button:hover { background: var(--hover); }
+        button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+        button.p { background: var(--brand-btn); border-color: var(--brand-btn); color: #fff; font-weight: 600; } button.p:hover { background: var(--brand-btn-hover); }
     `;
 
     function openDialog(build) {
@@ -95,8 +91,10 @@
         ov.className = 'ov';
         const card = document.createElement('div');
         card.className = 'card';
-        card.innerHTML = '<div class="hd"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>'
-            + esc(appLabel) + ' &middot; Passkey</div><div class="bd"></div>';
+        card.setAttribute('role', 'dialog');
+        card.setAttribute('aria-label', 'OpenNIT Vault: Passkey');
+        card.innerHTML = '<div class="hd"><span class="logo"><img src="' + VaultBrand.wordmark + '" alt="OpenNIT" width="' + VaultBrand.wordW + '" height="' + VaultBrand.wordH + '"></span>'
+            + '<span class="v">Vault</span><span class="k">' + esc(appLabel) + '</span></div><div class="bd"></div>';
         ov.appendChild(card);
         root.appendChild(ov);
         (document.body || document.documentElement).appendChild(host);
@@ -112,10 +110,7 @@
         if (old) old.remove();
     }
     function monogram(title) {
-        const s = String(title || '?');
-        let h = 0;
-        for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
-        return '<span class="mono" style="background:hsl(' + h + ',52%,90%);color:hsl(' + h + ',55%,38%);">' + esc(s.charAt(0).toUpperCase()) + '</span>';
+        return '<span class="mono">' + esc(String(title || '?').charAt(0).toUpperCase()) + '</span>';
     }
     function buttons(dlg, defs) {
         const row = document.createElement('div');
@@ -124,7 +119,7 @@
             const b = document.createElement('button');
             b.textContent = d.label;
             if (d.primary) b.className = 'p';
-            b.addEventListener('click', d.onClick);
+            b.addEventListener('click', ev => { if (ev.isTrusted) d.onClick(ev); });
             row.appendChild(b);
         });
         dlg.body.appendChild(row);
@@ -179,6 +174,9 @@
         return new Promise(resolve => {
             const dlg = openDialog(d => {
                 d.body.innerHTML = '<div class="t">Mit Passkey anmelden</div><div class="s">' + esc(location.hostname) + ' fragt nach einem Passkey. Aus dem Tresor:</div>';
+                const listEl = document.createElement('div');
+                listEl.className = 'list';
+                d.body.appendChild(listEl);
                 list.forEach(k => {
                     const it = document.createElement('div');
                     it.className = 'it';
@@ -186,9 +184,10 @@
                     it.innerHTML = monogram(k.title) + '<span class="ti"><b>' + esc(k.title) + '</b><span>' + esc(k.user_display || k.user_name || '') + '</span></span>'
                         + (k.team_name ? '<span class="team">' + esc(k.team_name) + '</span>' : '');
                     const pick = () => { d.close(); choose(k).then(resolve); };
-                    it.addEventListener('click', pick);
-                    it.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
-                    d.body.appendChild(it);
+                    // Nur echte Klicks und Tastendrücke wählen einen Passkey.
+                    it.addEventListener('click', e => { if (e.isTrusted) pick(); });
+                    it.addEventListener('keydown', e => { if (e.isTrusted && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(); } });
+                    listEl.appendChild(it);
                 });
                 buttons(d, [
                     { label: 'Abbrechen', onClick: () => { d.close(); resolve({ ok: false, name: 'NotAllowedError', error: 'Abgebrochen' }); } },

@@ -11,7 +11,14 @@ let healthMap   = null;    // id -> { weak, reused } aus /entries/health
 let targets     = null;    // Ziele (Ordner/Teams) für das Anlegen
 let editFolder  = null;    // Ordner des bearbeiteten Eintrags beim Öffnen (Änderung erkennen)
 let deviceKeys  = 0;       // registrierte Geräteschlüssel (Entsperren ohne PIN)
+let currentView = 'list';  // sichtbare Ansicht, siehe showView
+let formDirty   = false;   // im Formular wurde etwas eingegeben (Esc verwirft dann nicht)
+let editExpires = '';      // Ablaufdatum beim Öffnen des Formulars (Änderung erkennen)
+let fieldsTouched = false; // Zusatzfelder wurden geladen oder bearbeitet und werden mitgesendet
 const API_FEATURES = 2;
+const API_EXTRAS   = 4;    // Löschen rückgängig, Ablaufdatum und Zusatzfelder bearbeiten
+// Als eigenes Fenster geöffnet (Rückfall, wenn der Browser das Popup nicht öffnen lässt).
+const standalone = new URLSearchParams(location.search).get('window') === '1';
 
 function $(id) { return document.getElementById(id); }
 
@@ -22,7 +29,17 @@ async function init() {
 
     $('search').addEventListener('input', onSearch);
     $('search').addEventListener('keydown', onListKeydown);
-    $('btnOptions').addEventListener('click', () => chrome.runtime.openOptionsPage());
+    $('btnOptions').addEventListener('click', openOptions);
+    $('btnLockOptions').addEventListener('click', openOptions);
+    $('btnSetupOptions').addEventListener('click', openOptions);
+    $('btnSetupLogin').addEventListener('click', startSetupLogin);
+    $('setupUrl').addEventListener('keydown', e => { if (e.key === 'Enter') startSetupLogin(); });
+    $('btnAddField').addEventListener('click', () => { addFieldRow().querySelector('.cf-name').focus(); fieldsTouched = true; formDirty = true; });
+    $('btnLoadEditFields').addEventListener('click', loadEditFields);
+    $('newEntryPanel').addEventListener('input', () => { formDirty = true; });
+    $('toastAction').addEventListener('click', () => { const fn = toastActionFn; hideToast(); if (fn) fn(); });
+    document.addEventListener('keydown', onGlobalKeydown);
+    if (standalone) document.body.classList.add('standalone');
     $('btnNew').addEventListener('click', openNewPanel);
     $('btnCloseNew').addEventListener('click', closeNewPanel);
     $('btnSaveNew').addEventListener('click', saveNewEntry);
@@ -30,17 +47,17 @@ async function init() {
     $('btnRevealNewPw').addEventListener('click', () => {
         const f = $('nePassword');
         f.type = f.type === 'password' ? 'text' : 'password';
+        $('btnRevealNewPw').textContent = f.type === 'password' ? 'Zeigen' : 'Verbergen';
     });
 
     // Detail-Panel
     $('btnDetailBack').addEventListener('click', closeDetail);
-    $('btnDetailClose').addEventListener('click', closeDetail);
     $('btnCopyUser').addEventListener('click', () => copySecret($('detailUser').dataset.value || '', 'Benutzername kopiert'));
     $('btnRevealPass').addEventListener('click', toggleRevealPass);
     $('btnCopyPass').addEventListener('click', copyDetailPassword);
     $('btnCopyTotp').addEventListener('click', () => { const c = $('detailTotp').dataset.code || ''; if (c) copySecret(c, 'TOTP kopiert'); });
     $('btnCopyNotes').addEventListener('click', () => copySecret($('detailNotes').dataset.value || '', 'Notiz kopiert'));
-    $('btnDetailFill').addEventListener('click', fillActiveTab);
+    $('btnDetailFill').addEventListener('click', fillFromDetail);
     $('btnDetailEdit').addEventListener('click', openEditPanel);
     $('btnDetailFav').addEventListener('click', toggleDetailFavorite);
     $('lockDevice').addEventListener('click', () => {
@@ -60,11 +77,14 @@ async function init() {
 // Reihenfolge: Status (App/User/PIN) → Lock prüfen → Liste oder PIN-Schirm.
 function boot() {
     chrome.runtime.sendMessage({ type: 'CHECK_STATUS' }, resp => {
+        void chrome.runtime.lastError;
+        // Ohne Adresse oder ohne gültige Anmeldung: Einrichtung direkt hier.
+        if (resp?.reason === 'not_configured') { showSetup(); return; }
         if (resp?.ok) {
             serverApi = Number(resp.api_version || 0);
             deviceKeys = Number(resp.device_keys || 0);
-            $('hdTitle').textContent = 'OpenNIT Vault';
-            // Untertitel: angemeldeter Nutzer und – zur Orientierung – die Instanz.
+            setStatus('ok', 'Verbunden');
+            // Unter dem Status: angemeldeter Nutzer und – zur Orientierung – die Instanz.
             const parts = [];
             if (resp.user) parts.push(resp.user);
             if (resp.app_name) parts.push(resp.app_name);
@@ -72,31 +92,88 @@ function boot() {
         }
         chrome.runtime.sendMessage({ type: 'GET_LOCK' }, lock => {
             $('btnLock').style.display = lock?.required ? '' : 'none';
+            pinActive = !!lock?.required;
             if (lock?.required && !lock.unlocked) {
                 showLockScreen();
             } else {
-                hideLockScreen();
+                if (resp?.ok) setStatus('ok', pinActive ? 'Entsperrt' : 'Verbunden');
                 reload(true);
             }
         });
     });
 }
 
+// Zustand rechts im Kopf: verbunden/entsperrt (grün), gesperrt (grau), nicht verbunden (rot).
+let pinActive = false;
+function setStatus(kind, text) {
+    $('hdStatus').className = 'hd-status' + (kind === 'ok' ? '' : ' ' + kind);
+    $('hdStatusText').textContent = text;
+}
+
+// ── Ansichten ──────────────────────────────────────────────────────────────
+// Genau eine Ansicht ist sichtbar. Suche und Fußzeile gehören nur zur Liste:
+// auf dem Sperrschirm, im Formular und im Eintrag stünden sie nur im Weg.
+const VIEWS = { list: 'listWrap', edit: 'newEntryPanel', detail: 'detailPanel', lock: 'lockScreen', setup: 'setupPanel' };
+function showView(name) {
+    currentView = name;
+    Object.entries(VIEWS).forEach(([k, id]) => { $(id).style.display = k === name ? 'block' : 'none'; });
+    $('searchWrap').style.display = name === 'list' ? '' : 'none';
+    $('footer').style.display = name === 'list' ? '' : 'none';
+    hideToast();
+}
+function openOptions() { chrome.runtime.openOptionsPage(); }
+
+// ── Ersteinrichtung ────────────────────────────────────────────────────────
+function showSetup() {
+    showView('setup');
+    setStatus('offline', 'Nicht verbunden');
+    $('hdUser').textContent = '';
+    $('setupMsg').textContent = '';
+    chrome.storage.local.get(['serverUrl'], cfg => {
+        $('setupUrl').value = cfg.serverUrl || '';
+        if (cfg.serverUrl) $('setupSub').textContent = 'Du bist nicht angemeldet, oder die Anmeldung ist abgelaufen. Melde dich an, dann stehen deine Zugangsdaten hier bereit.';
+        setTimeout(() => $('setupUrl').focus(), 50);
+    });
+}
+function normalizeServerUrl(raw) {
+    let u = String(raw || '').trim().replace(/\/+$/, '');
+    if (u && !/^[a-z][a-z0-9+.-]*:\/\//i.test(u)) u = 'https://' + u;
+    return u;
+}
+// HTTPS ist Pflicht (außer localhost) – sonst gingen Zugangsdaten im Klartext über die Leitung.
+function isSecureServerUrl(url) {
+    try {
+        const u = new URL(url);
+        if (u.protocol === 'https:') return true;
+        return u.protocol === 'http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname);
+    } catch { return false; }
+}
+function startSetupLogin() {
+    const url = normalizeServerUrl($('setupUrl').value);
+    if (!url) { $('setupMsg').textContent = 'Bitte die Adresse eintragen.'; $('setupUrl').focus(); return; }
+    if (!isSecureServerUrl(url)) {
+        $('setupMsg').textContent = 'Bitte eine https://-Adresse verwenden. Sonst würden Zugangsdaten unverschlüsselt übertragen.';
+        return;
+    }
+    $('btnSetupLogin').disabled = true;
+    chrome.storage.local.set({ serverUrl: url }, () => {
+        chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' });
+        // Die Anmeldung öffnet ein eigenes Fenster. Ein Popup schließt sich dabei und
+        // verlöre die Antwort, deshalb führt die Einstellungsseite sie aus.
+        chrome.tabs.create({ url: chrome.runtime.getURL('options.html?login=1') }, () => window.close());
+    });
+}
+
 // ── Lock-Screen ────────────────────────────────────────────────────────────
 function showLockScreen() {
-    $('lockScreen').style.display = 'block';
-    $('listWrap').style.display = 'none';
-    $('newEntryPanel').style.display = 'none';
-    $('detailPanel').style.display = 'none';
-    $('search').closest('.search-wrap').style.display = 'none';
+    closeDetailTimers();
+    detailState = null;
+    showView('lock');
     $('lockMsg').textContent = '';
     $('lockPin').value = '';
     $('lockDevice').style.display = (deviceKeys > 0 && serverApi >= 3) ? '' : 'none';
+    setStatus('locked', 'Gesperrt');
     setTimeout(() => $('lockPin').focus(), 50);
-}
-function hideLockScreen() {
-    $('lockScreen').style.display = 'none';
-    $('search').closest('.search-wrap').style.display = '';
 }
 function submitPin() {
     const pin = $('lockPin').value;
@@ -108,7 +185,10 @@ function submitPin() {
         $('lockSubmit').disabled = false;
         $('lockSubmit').textContent = 'Entsperren';
         if (resp?.ok) {
-            hideLockScreen();
+            // Im eigenen Fenster war das Entsperren der einzige Zweck: Die Seite
+            // zeigt danach von selbst ihre Vorschläge.
+            if (standalone) { window.close(); return; }
+            setStatus('ok', 'Entsperrt');
             reload(true);
         } else {
             let m = resp?.error || 'PIN falsch.';
@@ -129,10 +209,7 @@ function reload(force, afterLoad) {
     selIndex = -1;
     $('search').value = '';
     $('listWrap').innerHTML = '<div class="loading"><div class="spin"></div></div>';
-    $('listWrap').style.display = '';
-    $('newEntryPanel').style.display = 'none';
-    $('detailPanel').style.display = 'none';
-    $('search').closest('.search-wrap').style.display = '';
+    showView('list');
 
     chrome.runtime.sendMessage({ type: 'GET_ENTRIES', force }, resp => {
         // Serverseitig gesperrt (Token-Härtung) → PIN-Schirm zeigen.
@@ -140,7 +217,14 @@ function reload(force, afterLoad) {
         allEntries = resp?.entries ?? null;
         entryIndex = {};
         if (allEntries === null) {
-            $('listWrap').innerHTML = '<div class="error">&#9888; Nicht verbunden.<br>Einstellungen pr&uuml;fen.</div>';
+            setStatus('offline', 'Nicht verbunden');
+            $('listWrap').innerHTML = '<div class="error">Keine Verbindung zum Server.'
+                + '<div class="error-actions"><button class="field-btn" id="btnRetry">Erneut versuchen</button>'
+                + '<button class="field-btn plain" id="btnErrOptions">Einstellungen</button></div></div>';
+            $('btnRetry').addEventListener('click', boot);
+            $('btnErrOptions').addEventListener('click', openOptions);
+            $('searchWrap').style.display = 'none';
+            $('footer').style.display = 'none';
             return;
         }
         indexEntries(allEntries);
@@ -171,7 +255,7 @@ function loadHealth() {
         if (!r?.ok) return;
         healthMap = r.entries || {};
         document.querySelectorAll('#eList .entry').forEach(row => {
-            const t = row.querySelector('.entry-title');
+            const t = row.querySelector('.entry-tags');
             if (t && !t.querySelector('.entry-warn')) t.insertAdjacentHTML('beforeend', healthBadges(row.dataset.id));
         });
     });
@@ -191,12 +275,14 @@ function loadTargets(cb) {
 }
 function fillTargetSelect(mode, entry) {
     const sel = $('neTarget');
+    const box = $('neTargetBox');
     sel.innerHTML = '';
-    sel.style.display = 'none';
+    box.style.display = 'none';
     if (!targets) return;
     const opt = (v, label) => { const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o); };
     if (mode === 'new') {
-        opt('p:0', 'Ablegen in: Persönlich');
+        $('neTargetLbl').textContent = 'Ablegen in';
+        opt('p:0', 'Persönlich');
         (targets.personal?.folders || []).forEach(f => opt('p:' + f.id, 'Persönlich / ' + f.name));
         (targets.teams || []).forEach(t => {
             if (!t.can_write) return;
@@ -204,7 +290,7 @@ function fillTargetSelect(mode, entry) {
             (t.folders || []).forEach(f => opt('t:' + t.id + ':' + f.id, 'Team ' + t.name + ' / ' + f.name));
         });
         sel.value = 'p:0';
-        sel.style.display = '';
+        box.style.display = '';
         return;
     }
     // Bearbeiten: nur der Ordner innerhalb des bestehenden Kontexts ist wählbar.
@@ -212,11 +298,12 @@ function fillTargetSelect(mode, entry) {
     const folders = entry.team_id ? (team?.folders || []) : (targets.personal?.folders || []);
     if (!folders.length) return;
     const base = entry.team_id ? 'Team ' + (team?.name || entry.team_name || '') : 'Persönlich';
-    opt('0', 'Ordner: keiner (' + base + ')');
+    $('neTargetLbl').textContent = 'Ordner';
+    opt('0', 'Kein Ordner (' + base + ')');
     folders.forEach(f => opt(String(f.id), base + ' / ' + f.name));
     sel.value = entry.folder_id ? String(entry.folder_id) : '0';
     if (sel.value !== (entry.folder_id ? String(entry.folder_id) : '0')) sel.value = '0';
-    sel.style.display = '';
+    box.style.display = '';
 }
 
 function indexEntries(list) {
@@ -225,23 +312,29 @@ function indexEntries(list) {
 
 function renderDefault() {
     selIndex = -1;
-    if (pageMatches.length > 0) {
-        $('listWrap').innerHTML =
-            '<div class="section-lbl match">Passend f&uuml;r diese Seite</div>' +
-            '<div class="entries" id="eList">' + pageMatches.map(e => entryHtml(e)).join('') + '</div>';
+    const group = (label, list, cls) => '<div class="section-lbl">' + label + '</div>' +
+        '<div class="group' + (cls ? ' ' + cls : '') + '">' + list.map(e => entryHtml(e, cls === 'match')).join('') + '</div>';
+    // Favoriten und zuletzt verwendete Einträge vor der Gesamtliste (eine Liste für
+    // die Tastaturnavigation). Gibt es Treffer für die Seite, stehen sie ganz oben:
+    // Ein Klick füllt direkt aus, die Einzelheiten öffnet der Pfeil. Der übrige
+    // Tresor folgt darunter, damit ein anderer Eintrag ohne Suche erreichbar bleibt.
+    const matchIds = new Set(pageMatches.map(e => String(e.id)));
+    const all    = allEntries || [];
+    const rest   = all.filter(e => !matchIds.has(String(e.id)));
+    const favs   = rest.filter(e => e.favorite);
+    const recent = rest.filter(e => e.last_used_at && !e.favorite)
+        .sort((a, b) => String(b.last_used_at).localeCompare(String(a.last_used_at))).slice(0, 5);
+    let html = '';
+    if (pageMatches.length) html += group('<span>F&uuml;r diese Seite</span><span class="section-hint">Klick f&uuml;llt aus</span>', pageMatches, 'match');
+    if (favs.length)   html += group('Favoriten', favs);
+    if (recent.length) html += group('Zuletzt verwendet', recent);
+    if (pageMatches.length) {
+        if (rest.length) html += group('Weitere Eintr&auml;ge (' + rest.length + ')', rest);
     } else {
-        // Ohne Treffer für die Seite: Favoriten und zuletzt verwendete Einträge
-        // vor der Gesamtliste (eine Liste für die Tastaturnavigation).
-        const favs   = allEntries.filter(e => e.favorite);
-        const recent = allEntries.filter(e => e.last_used_at && !e.favorite)
-            .sort((a, b) => String(b.last_used_at).localeCompare(String(a.last_used_at))).slice(0, 5);
-        let html = '';
-        if (favs.length)   html += '<div class="section-lbl">Favoriten</div>' + favs.map(e => entryHtml(e)).join('');
-        if (recent.length) html += '<div class="section-lbl">Zuletzt verwendet</div>' + recent.map(e => entryHtml(e)).join('');
-        html += '<div class="section-lbl">Alle Eintr&auml;ge (' + allEntries.length + ')</div>' +
-            (allEntries.length ? allEntries.map(e => entryHtml(e)).join('') : '<div class="empty">Noch keine Eintr&auml;ge vorhanden.</div>');
-        $('listWrap').innerHTML = '<div class="entries scrollable" id="eList">' + html + '</div>';
+        html += all.length ? group('Alle Eintr&auml;ge (' + all.length + ')', all)
+                                  : '<div class="empty">Noch keine Eintr&auml;ge vorhanden.</div>';
     }
+    $('listWrap').innerHTML = '<div class="entries scrollable" id="eList">' + html + '</div>';
     const el = document.getElementById('eList');
     if (el) attachHandlers(el);
 }
@@ -260,19 +353,20 @@ function onSearch() {
         (e.team_name||'').toLowerCase().includes(q)
     );
 
-    $('listWrap').innerHTML =
-        '<div class="section-lbl">Suche (' + filtered.length + ')</div>' +
-        '<div class="entries scrollable" id="eList">' +
-        (filtered.length ? filtered.map(e => entryHtml(e)).join('') : '<div class="empty">Keine Eintr&auml;ge gefunden.</div>') +
+    $('listWrap').innerHTML = '<div class="entries scrollable" id="eList">' +
+        (filtered.length
+            ? '<div class="section-lbl">Suche (' + filtered.length + ')</div><div class="group">' + filtered.map(e => entryHtml(e)).join('') + '</div>'
+            : '<div class="empty">Keine Eintr&auml;ge gefunden.</div>') +
         '</div>';
 
     const el = document.getElementById('eList');
     if (el) attachHandlers(el);
 }
 
-// Tastatur-Navigation aus dem Suchfeld heraus (↑↓ wählt, Enter öffnet).
+// Tastatur-Navigation aus dem Suchfeld heraus: ↑↓ wählt, Enter führt die Hauptaktion
+// der Zeile aus (ausfüllen oder öffnen), Umschalt+Enter öffnet immer die Einzelheiten.
 function onListKeydown(e) {
-    if (detailState || $('newEntryPanel').style.display === 'block') return;
+    if (currentView !== 'list') return;
     const items = [...document.querySelectorAll('#eList .entry')];
     if (!items.length) return;
     if (e.key === 'ArrowDown') { e.preventDefault(); setSel(items, selIndex + 1); }
@@ -280,7 +374,8 @@ function onListKeydown(e) {
     else if (e.key === 'Enter') {
         e.preventDefault();
         const target = selIndex >= 0 ? items[selIndex] : items[0];
-        if (target) openDetail(target.dataset.id);
+        if (!target) return;
+        if (e.shiftKey) openDetail(target.dataset.id); else activateRow(target);
     }
 }
 function setSel(items, idx) {
@@ -294,19 +389,18 @@ function setSel(items, idx) {
 function openNewPanel() {
     editingId = null;
     $('panelTitle').textContent = 'Neuen Eintrag anlegen';
-    $('nePassword').placeholder = 'Passwort';
-    $('listWrap').style.display = 'none';
-    $('search').closest('.search-wrap').style.display = 'none';
-    $('detailPanel').style.display = 'none';
-    $('newEntryPanel').style.display = 'block';
+    $('nePasswordHint').style.display = 'none';
+    showView('edit');
     $('neTitle').value = '';
     $('neUsername').value = '';
     $('nePassword').value = '';
     $('nePassword').type = 'password';
+    $('btnRevealNewPw').textContent = 'Zeigen';
     $('neUrl').value = '';
     $('neNotes').value = '';
     $('newEntryMsg').textContent = '';
     resetTotpFields(false);
+    resetExtras(null);
     editFolder = null;
     loadTargets(() => fillTargetSelect('new'));
     chrome.tabs.query({ active: true, currentWindow: true }, tabs => {
@@ -315,14 +409,72 @@ function openNewPanel() {
             $('neUrl').value = url;
         }
     });
+    formDirty = false;
     $('neTitle').focus();
 }
 
 function closeNewPanel() {
     editingId = null;
-    $('newEntryPanel').style.display = 'none';
-    $('listWrap').style.display = '';
-    $('search').closest('.search-wrap').style.display = '';
+    formDirty = false;
+    showView('list');
+}
+
+// Ablaufdatum und Zusatzfelder im Formular (Server ≥ 4). Beim Bearbeiten bleiben
+// vorhandene Zusatzfelder zunächst ungeladen: Ihr Abruf wird bei geheimen Feldern
+// protokolliert und soll nur geschehen, wenn sie wirklich bearbeitet werden.
+function resetExtras(entry) {
+    const on = serverApi >= API_EXTRAS;
+    $('neExpiresBox').style.display = on ? '' : 'none';
+    $('neFieldsBox').style.display = on ? '' : 'none';
+    editExpires = entry && entry.expires_at ? String(entry.expires_at).slice(0, 10) : '';
+    $('neExpires').value = editExpires;
+    $('neFieldsList').innerHTML = '';
+    fieldsTouched = false;
+    const n = entry ? Number(entry.field_count || 0) : 0;
+    const load = $('btnLoadEditFields');
+    load.style.display = n > 0 ? '' : 'none';
+    load.disabled = false;
+    load.textContent = n + ' Zusatzfeld' + (n > 1 ? 'er' : '') + ' bearbeiten';
+    $('btnAddField').style.display = n > 0 ? 'none' : '';
+}
+function addFieldRow(f) {
+    const row = document.createElement('div');
+    row.className = 'cf-row';
+    const secret = !!(f && f.is_secret);
+    row.innerHTML = '<div class="cf-inputs">'
+        + '<input class="panel-input cf-name" type="text" placeholder="Name" aria-label="Name des Zusatzfelds" autocomplete="off" maxlength="100">'
+        + '<input class="panel-input cf-val" type="' + (secret ? 'password' : 'text') + '" placeholder="Wert" aria-label="Wert des Zusatzfelds" autocomplete="off" spellcheck="false">'
+        + '</div><div class="cf-opts"><label><input type="checkbox" class="cf-secret"' + (secret ? ' checked' : '') + '> Geheim</label>'
+        + '<button class="link-btn danger cf-del" type="button">Entfernen</button></div>';
+    row.querySelector('.cf-name').value = f ? f.name : '';
+    row.querySelector('.cf-val').value = f ? f.value : '';
+    row.querySelector('.cf-secret').addEventListener('change', ev => { row.querySelector('.cf-val').type = ev.target.checked ? 'password' : 'text'; });
+    row.querySelector('.cf-del').addEventListener('click', () => { row.remove(); fieldsTouched = true; formDirty = true; });
+    $('neFieldsList').appendChild(row);
+    return row;
+}
+function loadEditFields() {
+    if (!editingId) return;
+    const id = editingId;
+    const btn = $('btnLoadEditFields');
+    btn.disabled = true;
+    chrome.runtime.sendMessage({ type: 'GET_FIELDS', id }, r => {
+        if (editingId !== id) return;
+        btn.disabled = false;
+        if (r?.locked) { showLockScreen(); return; }
+        if (!r?.ok) { $('newEntryMsg').textContent = r?.error || 'Zusatzfelder nicht abrufbar.'; return; }
+        (r.fields || []).forEach(addFieldRow);
+        fieldsTouched = true;
+        btn.style.display = 'none';
+        $('btnAddField').style.display = '';
+    });
+}
+function collectFields() {
+    return [...document.querySelectorAll('#neFieldsList .cf-row')].map(row => ({
+        name: row.querySelector('.cf-name').value.trim(),
+        value: row.querySelector('.cf-val').value,
+        is_secret: row.querySelector('.cf-secret').checked,
+    })).filter(f => f.name !== '' && f.value !== '');
 }
 
 // 2FA-Felder des Panels: Beim Bearbeiten eines Eintrags mit hinterlegtem Secret
@@ -370,42 +522,80 @@ function openEditPanel() {
     if (!e) return;
 
     editingId = detailState.id;
-    closeDetail();
+    closeDetailTimers();
+    detailState = null;
 
     $('panelTitle').textContent = 'Eintrag bearbeiten';
     $('neTitle').value    = e.title || '';
     $('neUsername').value = e.username || '';
     $('nePassword').value = '';
     $('nePassword').type  = 'password';
-    $('nePassword').placeholder = 'Passwort (leer = unverändert)';
+    $('btnRevealNewPw').textContent = 'Zeigen';
+    $('nePasswordHint').style.display = '';
     $('neUrl').value      = e.url || '';
     $('neNotes').value    = e.notes || '';
     $('newEntryMsg').textContent = '';
     resetTotpFields(!!e.has_totp);
+    resetExtras(e);
     editFolder = e.folder_id ? String(e.folder_id) : '0';
     loadTargets(() => fillTargetSelect('edit', e));
 
-    $('listWrap').style.display = 'none';
-    $('search').closest('.search-wrap').style.display = 'none';
-    $('detailPanel').style.display = 'none';
-    $('newEntryPanel').style.display = 'block';
+    showView('edit');
+    formDirty = false;
     $('neTitle').focus();
 }
 
+// Löschen legt den Eintrag in den Papierkorb. Mit Server ≥ 4 geschieht das sofort
+// und lässt sich in der Meldung rückgängig machen; ältere Server können das nicht,
+// dort fragt der Knopf vorher nach (zweiter Klick bestätigt).
 function deleteCurrentEntry() {
     if (!detailState) return;
     const e = entryIndex[detailState.id];
     if (!e) return;
-    if (!window.confirm('Eintrag „' + (e.title || '') + '" wirklich löschen?')) return;
-
     const btn = $('btnDetailDelete');
+    if (serverApi < API_EXTRAS && !confirmStep(btn, 'Wirklich löschen?')) return;
+
+    const id = detailState.id;
+    const title = e.title || 'Eintrag';
     btn.disabled = true;
-    chrome.runtime.sendMessage({ type: 'DELETE_ENTRY', id: detailState.id }, resp => {
+    chrome.runtime.sendMessage({ type: 'DELETE_ENTRY', id }, resp => {
         btn.disabled = false;
-        if (resp?.ok) { closeDetail(); reload(true); showToast('Eintrag gelöscht'); return; }
         if (resp?.locked) { showLockScreen(); return; }
-        showToast(resp?.error || 'Löschen fehlgeschlagen');
+        if (!resp?.ok) { showToast(resp?.error || 'Löschen fehlgeschlagen'); return; }
+        reload(true);
+        if (serverApi >= API_EXTRAS) {
+            showToast('„' + title + '" gelöscht', 8000, { label: 'Rückgängig', fn: () => restoreEntry(id, title) });
+        } else {
+            showToast('Eintrag gelöscht');
+        }
     });
+}
+function restoreEntry(id, title) {
+    chrome.runtime.sendMessage({ type: 'RESTORE_ENTRY', id }, resp => {
+        if (resp?.locked) { showLockScreen(); return; }
+        if (!resp?.ok) { showToast(resp?.error || 'Wiederherstellen fehlgeschlagen', 4000); return; }
+        reload(true);
+        showToast('„' + title + '" wiederhergestellt');
+    });
+}
+
+// Zweistufige Bestätigung direkt am Knopf: Der erste Klick ändert die Beschriftung,
+// erst ein zweiter innerhalb weniger Sekunden gilt als Ja. Liefert true beim Ja.
+function confirmStep(btn, question) {
+    if (btn.dataset.confirm === '1') { resetConfirm(btn); return true; }
+    btn.dataset.confirm = '1';
+    btn.dataset.label = btn.textContent;
+    btn.textContent = question;
+    btn.classList.add('confirm');
+    btn._confirmTimer = setTimeout(() => resetConfirm(btn), 4000);
+    return false;
+}
+function resetConfirm(btn) {
+    if (btn.dataset.confirm !== '1') return;
+    clearTimeout(btn._confirmTimer);
+    btn.dataset.confirm = '';
+    btn.classList.remove('confirm');
+    btn.textContent = btn.dataset.label;
 }
 
 // Speichern läuft – wie alle anderen Aufrufe – über den Background-Service-Worker,
@@ -432,8 +622,15 @@ function saveNewEntry() {
         totp:     totp,
         totp_clear: !!(editingId && $('neTotpClear').checked),
     };
+    if (serverApi >= API_EXTRAS) {
+        // Ablaufdatum nur senden, wenn es sich geändert hat (leer entfernt es);
+        // Zusatzfelder nur, wenn sie geladen oder bearbeitet wurden.
+        const exp = $('neExpires').value;
+        if (exp !== editExpires) entry.expires_at = exp;
+        if (fieldsTouched) entry.fields = collectFields();
+    }
     const sel = $('neTarget');
-    if (sel.style.display !== 'none' && sel.value) {
+    if ($('neTargetBox').style.display !== 'none' && sel.value) {
         if (editingId) {
             if (sel.value !== editFolder) entry.folder_id = sel.value === '0' ? '' : sel.value;
         } else {
@@ -471,40 +668,65 @@ function saveNewEntry() {
 }
 
 // ── Liste (Klick öffnet Detailansicht) ─────────────────────────────────────
+// Anfangsbuchstabe für die Kachel eines Eintrags ohne Favicon.
 function monogram(title) {
-    const s = String(title || '?');
-    let h = 0;
-    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
-    const ch = s.charAt(0).toUpperCase().replace(/[&<>]/g, '');
-    return { hue: h, ch: ch };
+    return String(title || '?').charAt(0).toUpperCase().replace(/[&<>]/g, '');
 }
 
-function entryHtml(e) {
-    const userText = esc(e.username) || '<span style="color:#adb5bd;font-style:italic">Kein Benutzername</span>';
-    const m = monogram(e.title);
-    const icon = `<span class="entry-mono" style="display:inline-flex;width:20px;height:20px;border-radius:4px;align-items:center;justify-content:center;font-size:11px;font-weight:700;background:hsl(${m.hue},52%,90%);color:hsl(${m.hue},55%,38%);">${m.ch}</span>`;
-    const totpBadge = (e.has_totp ? '<span class="entry-2fa">2FA</span>' : '') + healthBadges(e.id);
+// fill: Zeile eines Treffers für die Seite – ein Klick füllt aus, der Pfeil öffnet den Eintrag.
+function entryHtml(e, fill) {
+    const user = e.username
+        ? '<div class="entry-user">' + esc(e.username) + '</div>'
+        : '<div class="entry-user none">Kein Benutzername</div>';
+    const tags = (e.has_totp ? '<span class="entry-2fa">2FA</span>' : '')
+        + (e.team_name ? '<span class="team-badge" title="' + escAttr(e.team_name) + '">' + esc(e.team_name) + '</span>' : '')
+        + healthBadges(e.id);
+    const firstUrl = String(e.url || '').split('\n')[0];
+    const label = (fill ? 'Ausfüllen: ' : 'Öffnen: ') + (e.title || 'Eintrag') + (e.username ? ', ' + e.username : '');
+    const more = fill
+        ? '<button class="entry-more" type="button" title="Eintrag ansehen" aria-label="Eintrag ' + escAttr(e.title) + ' ansehen">'
+          + '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></button>'
+        : '';
     return `
-        <div class="entry" data-id="${e.id}" data-domain="${escAttr(e.favicon_domain)}">
-            <div class="entry-icon">${icon}</div>
+        <div class="entry" role="button" tabindex="0" data-id="${e.id}" data-act="${fill ? 'fill' : 'open'}" data-domain="${escAttr(e.favicon_domain)}" title="${escAttr(fill ? 'Auf dieser Seite ausfüllen' : firstUrl)}" aria-label="${escAttr(label)}">
+            <div class="entry-icon">${monogram(e.title)}</div>
             <div class="entry-info">
-                <div class="entry-title">${e.favorite ? '<span class="entry-fav">&#9733;</span>' : ''}${esc(e.title)}${totpBadge}</div>
-                <div class="entry-user">${userText}</div>
-                <div class="entry-meta">
-                    <div class="entry-url">${esc(e.url) || ''}</div>
-                    ${e.team_name ? `<span class="team-badge">${esc(e.team_name)}</span>` : ''}
-                </div>
+                <div class="entry-title">${e.favorite ? '<span class="entry-fav" title="Favorit">&#9733;</span>' : ''}${esc(e.title)}</div>
+                ${user}
             </div>
-            <svg class="entry-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            <div class="entry-tags">${tags}</div>
+            ${more}
         </div>
     `;
 }
 
 function attachHandlers(container) {
     container.querySelectorAll('.entry').forEach(row => {
-        row.addEventListener('click', () => openDetail(row.dataset.id));
+        row.addEventListener('click', ev => {
+            if (ev.target.closest('.entry-more')) { openDetail(row.dataset.id); return; }
+            activateRow(row);
+        });
+        row.addEventListener('keydown', ev => {
+            if (ev.target !== row) return;   // der Pfeil-Knopf behält sein eigenes Verhalten
+            if (ev.key !== 'Enter' && ev.key !== ' ') return;
+            ev.preventDefault();
+            if (ev.shiftKey) openDetail(row.dataset.id); else activateRow(row);
+        });
     });
     loadFavicons(container);
+}
+function activateRow(row) {
+    if (row.dataset.act === 'fill') quickFill(row); else openDetail(row.dataset.id);
+}
+async function quickFill(row) {
+    if (row.classList.contains('busy')) return;
+    row.classList.add('busy');
+    const res = await fillOnTab(row.dataset.id, false);
+    row.classList.remove('busy');
+    if (res === 'ok') { showToast('Ausgefüllt'); setTimeout(() => window.close(), 350); return; }
+    // Die Seite hat inzwischen gewechselt: im Eintrag entscheidet der Nutzer selbst.
+    if (res === 'mismatch') { openDetail(row.dataset.id); return; }
+    showToast(FILL_ERRORS[res] || 'Ausfüllen nicht möglich', 3000);
 }
 
 function loadFavicons(container) {
@@ -534,23 +756,20 @@ function openDetail(id) {
     closeDetailTimers();
     detailState = { id: String(id), password: null, revealPass: false, totpInterval: null };
 
-    $('listWrap').style.display = 'none';
-    $('search').closest('.search-wrap').style.display = 'none';
-    $('newEntryPanel').style.display = 'none';
-    $('detailPanel').style.display = 'block';
+    showView('detail');
+    resetFillWarning();
+    resetConfirm($('btnDetailDelete'));
+    $('detailKeysTotp').style.display = e.has_totp ? '' : 'none';
 
     $('detailHdTitle').textContent = e.title || 'Eintrag';
     $('detailName').textContent    = e.title || '';
 
     // Icon: Favicon (gecacht) oder Monogramm
     const icon = $('detailIcon');
-    const m = monogram(e.title);
-    icon.style.background = `hsl(${m.hue},52%,90%)`;
-    icon.innerHTML = `<span style="color:hsl(${m.hue},55%,38%);">${m.ch}</span>`;
+    icon.textContent = monogram(e.title);
     if (e.favicon_domain) {
         chrome.runtime.sendMessage({ type: 'GET_FAVICON', id }, resp => {
             if (resp?.dataUrl && detailState && detailState.id === String(id)) {
-                icon.style.background = '#eef0f7';
                 icon.innerHTML = '<img src="' + resp.dataUrl + '" alt="">';
             }
         });
@@ -584,6 +803,7 @@ function openDetail(id) {
     // Passwort (standardmäßig maskiert)
     detailState.revealPass = false;
     $('detailPass').textContent = '••••••••••';
+    $('btnRevealPass').textContent = 'Zeigen';
 
     // Notizen
     const notes = (e.notes || '').trim();
@@ -606,6 +826,7 @@ function openDetail(id) {
     // Favorit (Server ≥ 3)
     const favBtn = $('btnDetailFav');
     favBtn.style.display = serverApi >= 3 ? '' : 'none';
+    $('detailFavLbl').style.display = serverApi >= 3 ? '' : 'none';
     setFavButton(!!e.favorite);
 
     // Gesundheit
@@ -613,7 +834,7 @@ function openDetail(id) {
     const hParts = [];
     if (h?.weak) hParts.push('Schwaches Passwort');
     if (h?.reused > 1) hParts.push('Passwort wird ' + h.reused + '-mal verwendet');
-    $('detailHealth').textContent = hParts.length ? '⚠ ' + hParts.join(' · ') : '';
+    $('detailHealth').textContent = hParts.join(' · ');
     $('detailHealth').style.display = hParts.length ? '' : 'none';
 
     // Ablaufdatum
@@ -649,15 +870,14 @@ function openDetail(id) {
 function closeDetail() {
     closeDetailTimers();
     detailState = null;
-    $('detailPanel').style.display = 'none';
-    $('listWrap').style.display = '';
-    $('search').closest('.search-wrap').style.display = '';
+    showView('list');
+    $('search').focus();   // Pfeiltasten und Suche gehen von hier aus weiter
 }
 
 function setFavButton(on) {
     const b = $('btnDetailFav');
     b.classList.toggle('on', on);
-    b.innerHTML = on ? '&#9733;' : '&#9734;';
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
     b.title = on ? 'Favorit entfernen' : 'Als Favorit markieren';
 }
 function toggleDetailFavorite() {
@@ -701,15 +921,16 @@ function loadDetailFields(id) {
             const shown = f.is_secret ? '•'.repeat(Math.min(String(f.value).length || 6, 12)) : f.value;
             row.innerHTML = '<span class="fl-name" title="' + escAttr(f.name) + '">' + esc(f.name) + '</span>'
                 + '<span class="fl-val' + (f.is_secret ? ' mono' : '') + '" id="flv' + i + '">' + esc(shown) + '</span>'
-                + (f.is_secret ? '<button class="field-btn" title="Anzeigen/Verbergen" data-act="reveal"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg></button>' : '')
-                + '<button class="field-btn" title="Kopieren" data-act="copy"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>';
+                + (f.is_secret ? '<button class="field-btn plain" data-act="reveal">Zeigen</button>' : '')
+                + '<button class="field-btn" data-act="copy">Kopieren</button>';
             let revealed = false;
             row.querySelector('[data-act="reveal"]')?.addEventListener('click', () => {
                 revealed = !revealed;
                 row.querySelector('#flv' + i).textContent = revealed ? f.value : shown;
+                row.querySelector('[data-act="reveal"]').textContent = revealed ? 'Verbergen' : 'Zeigen';
             });
             row.querySelector('[data-act="copy"]').addEventListener('click', () => {
-                if (f.is_secret) copySecret(f.value, 'Kopiert'); else copyToClipboard(f.value, 'Kopiert');
+                copySecret(f.value, 'Kopiert');
             });
             host.appendChild(row);
         });
@@ -728,12 +949,14 @@ function loadDetailPasskeys(id, writable) {
             const row = document.createElement('div');
             row.className = 'pk-row';
             const who = k.user_display || k.user_name || '';
-            const used = k.last_used_at ? 'zuletzt ' + String(k.last_used_at).slice(0, 10) : 'noch nicht verwendet';
-            row.innerHTML = '<span class="pk-info" title="' + escAttr(k.rp_id + (who ? ' · ' + who : '')) + '">🔑 ' + esc(k.rp_id) + (who ? ' <span class="pk-meta">' + esc(who) + '</span>' : '') + '</span>'
+            const usedAt = k.last_used_at ? new Date(String(k.last_used_at).replace(' ', 'T')) : null;
+            const used = usedAt && !isNaN(usedAt.getTime()) ? 'zuletzt ' + usedAt.toLocaleDateString('de-DE') : 'noch nicht verwendet';
+            row.innerHTML = '<span class="pk-info" title="' + escAttr(k.rp_id + (who ? ' · ' + who : '')) + '">' + esc(k.rp_id) + (who ? ' <span class="pk-meta">' + esc(who) + '</span>' : '') + '</span>'
                 + '<span class="pk-meta">' + esc(used) + '</span>'
-                + (writable ? '<button class="field-btn" title="Passkey löschen" data-act="del"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>' : '');
-            row.querySelector('[data-act="del"]')?.addEventListener('click', () => {
-                if (!window.confirm('Passkey für „' + k.rp_id + '" löschen? Die Anmeldung damit ist danach nicht mehr möglich.')) return;
+                + (writable ? '<button class="field-btn danger" data-act="del">Entfernen</button>' : '');
+            row.querySelector('[data-act="del"]')?.addEventListener('click', ev => {
+                // Ohne Passkey ist die Anmeldung damit nicht mehr möglich – deshalb zweistufig.
+                if (!confirmStep(ev.currentTarget, 'Wirklich?')) return;
                 chrome.runtime.sendMessage({ type: 'PASSKEY_DELETE', id: k.id }, d => {
                     if (d?.ok) { row.remove(); showToast('Passkey gelöscht'); if (!host.children.length) host.innerHTML = '<span class="pk-meta">Keine Passkeys.</span>'; }
                     else showToast(d?.error || 'Löschen fehlgeschlagen');
@@ -759,6 +982,7 @@ async function toggleRevealPass() {
     if (detailState.revealPass) {
         detailState.revealPass = false;
         pEl.textContent = '••••••••••';
+        $('btnRevealPass').textContent = 'Zeigen';
         return;
     }
     pEl.textContent = '…';
@@ -766,6 +990,7 @@ async function toggleRevealPass() {
     if (!detailState) return;
     detailState.revealPass = true;
     pEl.textContent = pw || '(leer)';
+    $('btnRevealPass').textContent = 'Verbergen';
 }
 
 async function copyDetailPassword() {
@@ -798,7 +1023,7 @@ function loadDetailTotp(id) {
         secsEl.textContent = secs + 's';
         if (barEl) {
             barEl.style.width = Math.min(100, Math.round(secs / TOTP_PERIOD * 100)) + '%';
-            barEl.style.background = secs <= 10 ? '#dc3545' : '#34d399';
+            barEl.classList.toggle('low', secs <= 10);
         }
         return secs;
     };
@@ -841,40 +1066,90 @@ function loadDetailTotp(id) {
     });
 }
 
-async function fillActiveTab() {
-    if (!detailState) return;
-    const e = entryIndex[detailState.id];
-    if (!e) return;
-    const btn = $('btnDetailFill');
-    btn.disabled = true;
-    const pw = await ensurePassword(detailState.id);
-
-    chrome.tabs.query({ active: true, currentWindow: true }, tabs => {
-        const tab = tabs[0];
-        if (!tab || !tab.url || tab.url.startsWith('chrome://') || tab.url.startsWith('chrome-extension://')) {
-            showToast('Auf dieser Seite nicht möglich');
-            btn.disabled = false;
-            return;
-        }
-        // Sicherheit: Warnen, wenn die aktive Seite NICHT zur URL des Eintrags
-        // passt (verhindert versehentliches Ausfüllen auf einer fremden Domain).
-        if (!fillDomainMatches(e.url, tab.url)) {
-            const host = hostOf(tab.url);
-            if (!window.confirm('Diese Seite (' + host + ') passt nicht zur hinterlegten Adresse des Eintrags. Zugangsdaten trotzdem hier ausfüllen?')) {
-                btn.disabled = false;
-                return;
-            }
-        }
-        chrome.tabs.sendMessage(tab.id, { type: 'VAULT_FILL', id: detailState.id, username: e.username || '', password: pw || '', has_totp: !!e.has_totp }, () => {
-            if (chrome.runtime.lastError) {
-                showToast('Seite nicht bereit – neu laden');
-                btn.disabled = false;
-            } else {
-                showToast('Ausgefüllt');
-                setTimeout(() => window.close(), 350);
-            }
+// ── Ausfüllen auf der aktiven Seite ───────────────────────────────────────
+const FILL_ERRORS = {
+    unavailable: 'Auf dieser Seite nicht möglich',
+    notready:    'Seite nicht bereit – bitte neu laden',
+    nopass:      'Passwort konnte nicht geladen werden',
+};
+function activeTab() {
+    return new Promise(r => chrome.tabs.query({ active: true, currentWindow: true }, tabs => r((tabs && tabs[0]) || null)));
+}
+function fetchPasswordOf(id) {
+    if (detailState && detailState.id === String(id) && detailState.password !== null) return Promise.resolve(detailState.password);
+    return new Promise(r => chrome.runtime.sendMessage({ type: 'GET_PASSWORD', id }, resp => r(resp?.password ?? null)));
+}
+// Füllt den Eintrag auf der aktiven Seite aus. Passt die Seite nicht zur hinterlegten
+// Adresse, geschieht ohne force nichts (Schutz vor dem Ausfüllen auf fremder Domain).
+// Ergebnis: 'ok' | 'mismatch' | 'unavailable' | 'notready' | 'nopass'.
+async function fillOnTab(id, force) {
+    const e = entryIndex[String(id)];
+    if (!e) return 'unavailable';
+    const tab = await activeTab();
+    if (!tab || !tab.url || tab.url.startsWith('chrome://') || tab.url.startsWith('chrome-extension://')) return 'unavailable';
+    if (!force && !fillDomainMatches(e.url, tab.url)) return 'mismatch';
+    const pw = await fetchPasswordOf(id);
+    if (pw === null) return 'nopass';
+    return new Promise(resolve => {
+        chrome.tabs.sendMessage(tab.id, { type: 'VAULT_FILL', id: String(id), username: e.username || '', password: pw, has_totp: !!e.has_totp, urls: e.url || '' }, () => {
+            resolve(chrome.runtime.lastError ? 'notready' : 'ok');
         });
     });
+}
+// Knopf im Eintrag. Bei fremder Domain erscheint eine Warnung, und der Knopf
+// verlangt einen zweiten, ausdrücklichen Klick.
+let fillForce = false;
+function resetFillWarning() {
+    fillForce = false;
+    $('detailFillWarn').style.display = 'none';
+    $('btnDetailFill').classList.remove('warn');
+    $('btnDetailFill').textContent = 'Auf dieser Seite ausfüllen';
+    $('btnDetailFill').disabled = false;
+}
+async function fillFromDetail() {
+    if (!detailState) return;
+    const id = detailState.id;
+    const btn = $('btnDetailFill');
+    btn.disabled = true;
+    const res = await fillOnTab(id, fillForce);
+    if (!detailState || detailState.id !== id) return;
+    btn.disabled = false;
+    if (res === 'ok') { showToast('Ausgefüllt'); setTimeout(() => window.close(), 350); return; }
+    if (res === 'mismatch') {
+        const tab = await activeTab();
+        $('detailFillWarn').textContent = 'Diese Seite (' + hostOf(tab?.url || '') + ') passt nicht zur hinterlegten Adresse des Eintrags.';
+        $('detailFillWarn').style.display = 'block';
+        btn.classList.add('warn');
+        btn.textContent = 'Trotzdem hier ausfüllen';
+        fillForce = true;
+        return;
+    }
+    showToast(FILL_ERRORS[res] || 'Ausfüllen nicht möglich', 3000);
+}
+
+// ── Tastatur ──────────────────────────────────────────────────────────────
+// Esc geht eine Ebene zurück, statt das Popup zu schließen; im Eintrag kopieren
+// U, P und T Benutzername, Passwort und 2FA-Code.
+function onGlobalKeydown(e) {
+    const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+    if (e.key === 'Escape') {
+        if (currentView === 'detail') { e.preventDefault(); closeDetail(); }
+        else if (currentView === 'edit') {
+            e.preventDefault();
+            // Eingaben gehen nicht durch einen versehentlichen Tastendruck verloren.
+            if (formDirty) showToast('Eingaben nicht gespeichert – „Abbrechen" verwirft sie', 3000);
+            else closeNewPanel();
+        }
+        else if (currentView === 'list' && $('search').value) { e.preventDefault(); $('search').value = ''; onSearch(); }
+        return;
+    }
+    if (currentView !== 'detail' || !detailState) return;
+    if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); closeDetail(); return; }
+    if (inField || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === 'u') { if ($('detailUser').dataset.value) { e.preventDefault(); $('btnCopyUser').click(); } }
+    else if (k === 'p') { e.preventDefault(); copyDetailPassword(); }
+    else if (k === 't') { if ($('fieldTotp').style.display !== 'none') { e.preventDefault(); $('btnCopyTotp').click(); } }
 }
 
 // ── Helfer ────────────────────────────────────────────────────────────────
@@ -890,13 +1165,24 @@ function copySecret(text, msg) {
         chrome.runtime.sendMessage({ type: 'SCHEDULE_CLIP_CLEAR', text });
     }).catch(() => showToast('Fehler'));
 }
+// Kurze Meldung am unteren Rand; action = { label, fn } ergänzt einen Knopf (z. B. „Rückgängig").
 let toastTimer = null;
-function showToast(msg, ms) {
+let toastActionFn = null;
+function showToast(msg, ms, action) {
     const t = $('toast');
-    t.textContent = msg;
+    $('toastText').textContent = msg;
+    toastActionFn = action ? action.fn : null;
+    $('toastAction').style.display = action ? '' : 'none';
+    $('toastAction').textContent = action ? action.label : '';
+    t.classList.toggle('has-action', !!action);
     t.classList.add('show');
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), ms || 1800);
+    toastTimer = setTimeout(hideToast, ms || 1800);
+}
+function hideToast() {
+    if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+    toastActionFn = null;
+    $('toast').classList.remove('show', 'has-action');
 }
 function esc(s)     { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 function escAttr(s) { return esc(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }

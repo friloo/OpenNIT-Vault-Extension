@@ -20,6 +20,7 @@ technisches Client-Werkzeug ohne eigenen Server.
 | **Sitzungstoken** | Authentifizierung gegenüber deiner Instanz (per SSO ausgestellt) | lokal (`chrome.storage.local`) |
 | **Einstellungen** (PIN-Sperrdauer, Zwischenablage-Option) | Verhalten der Erweiterung | lokal (`chrome.storage.local`) |
 | **Entsperr-Status** | Merkt, ob die PIN-Sperre entsperrt ist | Sitzungsspeicher (`chrome.storage.session`, wird beim Schließen des Browsers gelöscht) |
+| **Adressen mit Eintrag** (nur Hostnamen, ohne Titel oder Benutzernamen) | Der Hinweis „Tresor gesperrt" erscheint nur auf Seiten, für die es einen Eintrag gibt | Sitzungsspeicher (`chrome.storage.session`, wird beim Schließen des Browsers und beim Abmelden gelöscht) |
 | **Tresor-Einträge** (Titel, Benutzername, URL, Notizen, ob 2FA vorhanden) | Anzeige & Suche | flüchtig im Arbeitsspeicher (max. 5 Min zwischengespeichert) |
 | **Passwörter / 2FA-Codes** | Autofill & Kopieren | flüchtig, **nur im Moment der Nutzung** vom Server abgerufen; nicht dauerhaft gespeichert |
 | **Aktive Tab-Adresse** | Passende Vorschläge zur aufgerufenen Seite | flüchtig, nicht gespeichert, nicht übertragen (außer als Teil der API-Abfrage an deine Instanz) |
@@ -78,8 +79,8 @@ eine erreichbare Kontaktadresse ergänzen.
 
 **Controller.** The operator of the OpenNIT instance you connect to. The extension itself has no server.
 
-**Data processed.** Server URL, session tokens and settings (stored locally); unlock state (session storage,
-cleared when the browser closes); vault entry metadata (title, username, URL, notes, whether 2FA exists –
+**Data processed.** Server URL, session tokens and settings (stored locally); unlock state and the host names
+that have a vault entry (session storage, cleared when the browser closes); vault entry metadata (title, username, URL, notes, whether 2FA exists –
 cached in memory for up to 5 minutes); passwords/2FA codes (fetched **only** at the moment of use, never
 stored permanently); the active tab URL (to find matching entries).
 

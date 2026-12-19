@@ -5,6 +5,96 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-19
+
+### Sicherheit
+- **Vorschlagsliste vor der Webseite geschützt:** Die Liste im Anmeldefeld und der Hinweis mit dem 2FA-Code
+  liegen jetzt abgeschirmt in der Seite. Skripte der Webseite können Titel, Benutzernamen und Codes nicht
+  mehr auslesen.
+- **Ausfüllen nur nach echtem Klick:** Ein Vorschlag wird nur durch einen echten Mausklick oder Tastendruck
+  übernommen. Von der Webseite nachgemachte Klicks und Tastendrücke bewirken nichts. Das gilt auch für die
+  Passkey-Dialoge und den Speichern-Hinweis.
+- **Schutz vor untergeschobenen Klicks:** Die Liste nimmt in der ersten Viertelsekunde nach dem Erscheinen
+  keinen Klick an, und die Webseite kann sie per Stylesheet weder verschieben noch unsichtbar machen.
+- **Passwörter nur für die eigene Adresse:** Der Hintergrunddienst gibt einer Webseite nur Passwörter von
+  Einträgen heraus, die zu ihrer Adresse gehören. Bisher verließ er sich dafür auf die Vorschlagsliste.
+
+### Hinzugefügt
+- **Anmeldungen in eingebetteten Bereichen:** Vorschläge und Ausfüllen funktionieren auch, wenn das
+  Anmeldeformular in einem eingebetteten Rahmen liegt, etwa bei einem zentralen Anmeldedienst. Ein Rahmen
+  bekommt nur Einträge, die zu seiner eigenen Adresse gehören. Fremde Rahmen wie Werbung erhalten nichts.
+- **Übriger Tresor unter den Treffern:** Gibt es Einträge für die geöffnete Seite, zeigt das Popup darunter
+  weiterhin Favoriten, zuletzt verwendete und alle weiteren Einträge. Ein anderer Eintrag ist ohne Suche
+  erreichbar.
+- **Automatische Tests:** Das Repository enthält Tests für das Popup und für die echte Erweiterung in
+  Chromium. Sie laufen bei jedem Pull Request (`npm test`).
+- **Ausfüllen mit einem Klick:** Im Popup füllt ein Klick auf einen Eintrag unter „Für diese Seite" die
+  Anmeldung sofort aus. Die Einzelheiten des Eintrags öffnet der Pfeil am Zeilenende.
+- **Hinweis bei gesperrtem Tresor:** In Anmeldefeldern zeigt die Vorschlagsliste „Tresor gesperrt – hier
+  entsperren", statt leer zu bleiben. Ein Klick öffnet das Popup mit dem Sperrschirm; nach dem Entsperren
+  erscheinen die Vorschläge.
+- **Zähler am Symbol:** Am Symbol der Erweiterung steht, wie viele Einträge es für die geöffnete Seite gibt.
+  Bei gesperrtem Tresor bleibt es leer. Abschaltbar in den Einstellungen unter „Anzeige".
+- **Ersteinrichtung im Popup:** Ist die Erweiterung noch nicht verbunden oder die Anmeldung abgelaufen, fragt
+  das Popup direkt nach der Adresse der OpenNIT-Instanz und startet die Anmeldung.
+- **Löschen rückgängig machen:** Nach dem Löschen bietet die Meldung acht Sekunden lang „Rückgängig" an. Die
+  Rückfrage vor dem Löschen entfällt dafür. Benötigt Server-Schnittstelle 4; mit älterem Server fragt der
+  Knopf wie bisher nach, jetzt direkt am Knopf statt in einem Browser-Dialog.
+- **Ablaufdatum und Zusatzfelder bearbeiten:** Beides lässt sich im Formular setzen, ändern und entfernen.
+  Vorhandene Zusatzfelder werden erst auf Wunsch geladen. Benötigt Server-Schnittstelle 4.
+- **Tastatur:** Die Einträge der Liste sind mit Tab erreichbar. Enter führt die Hauptaktion aus (ausfüllen
+  oder öffnen), Umschalt + Enter öffnet immer den Eintrag. Esc geht eine Ebene zurück, statt das Popup zu
+  schließen. Im geöffneten Eintrag kopieren U, P und T Benutzername, Passwort und 2FA-Code.
+
+### Geändert
+- **Hinweis „Tresor gesperrt" gezielter:** Hat die Erweiterung den Tresor seit dem Start des Browsers schon
+  einmal gelesen, erscheint der Hinweis nur noch auf Seiten, für die es einen Eintrag gibt. Davor gilt wie
+  bisher: nur an eindeutigen Anmeldeformularen.
+- **„Auf dieser Seite ausfüllen" immer im Blick:** Im geöffneten Eintrag stehen Ausfüllen, Bearbeiten und
+  Löschen fest am unteren Rand. Bei langen Einträgen rollt nur der Inhalt darüber.
+- **Einstellungen wirken sofort:** Die Schalter und die Sperrdauer unter „Sicherheit" speichern beim Ändern,
+  der Speichern-Knopf dort entfällt. Nur eine neue Sperrdauer sperrt den Tresor einmal; das Umschalten der
+  anderen Schalter sperrt nicht mehr. Die Serveradresse behält ihren Knopf.
+- Seiten fragen den Namen der Instanz nicht mehr einzeln beim Server ab; er kommt aus dem Zwischenspeicher
+  der Erweiterung.
+- **Formular mit Beschriftungen:** Beim Anlegen und Bearbeiten steht über jedem Feld, was hineingehört,
+  statt nur als Platzhalter im Feld. Der Speichern-Knopf bleibt unten sichtbar.
+- **Fußzeile nur in der Liste:** „Neuer Eintrag", „Sperren" und „Einstellungen" erscheinen nicht mehr auf dem
+  Sperrschirm, im Formular und im geöffneten Eintrag. Der Sperrschirm hat einen eigenen Weg in die
+  Einstellungen.
+- **Ausfüllen auf fremder Seite:** Passt die Seite nicht zur Adresse des Eintrags, erscheint die Warnung im
+  Eintrag und der Knopf verlangt einen zweiten Klick („Trotzdem hier ausfüllen"), statt einen Browser-Dialog
+  zu öffnen. Dasselbe gilt für das Entfernen eines Passkeys.
+- Ohne Verbindung zum Server bietet das Popup „Erneut versuchen" und den Weg in die Einstellungen an.
+- Die Einstellungen sprechen durchgehend per Du.
+- **Neues, ruhigeres Erscheinungsbild:** Popup, Einstellungen, Entsperr-Fenster und alle Elemente auf der
+  Webseite (Vorschlagsliste, Speichern-Hinweis, Passkey-Dialoge) sind neu gestaltet. Heller Kopf mit dem
+  OpenNIT-Logo, Einträge in ruhigen Gruppen, beschriftete Knöpfe („Kopieren", „Zeigen") statt Symbolen,
+  das OpenNIT-Blau als einzige Akzentfarbe. Farbverlauf, bunte Buchstabenkacheln und Emoji sind entfallen.
+  Der dunkle Modus folgt weiterhin dem Farbschema des Systems.
+- **Symbol der Erweiterung:** Das Schloss auf Farbverlauf ist durch die OpenNIT-Bildmarke ersetzt. Sie
+  steht auf einer weißen Kachel, damit sie auch auf dunklen Browserleisten erkennbar bleibt.
+- **Status im Kopf des Popups:** Statt eines grünen Punkts steht dort in Worten, ob der Tresor entsperrt,
+  gesperrt oder nicht verbunden ist.
+- Die Liste zeigt je Eintrag Titel und Benutzername; die Adresse erscheint als Tooltip und bleibt
+  durchsuchbar. Marken (2FA, Team, Passwort-Gesundheit) stehen rechts in der Zeile.
+- Die Einstellungen melden den Server-Stand jetzt gegen die Schnittstelle 4 und nennen, was mit einem
+  älteren Server fehlt.
+
+### Behoben
+- **2FA auf Seiten ohne HTTPS:** Auf Seiten ohne HTTPS, etwa Geräten im internen Netz, wurde der 2FA-Code
+  nach dem Ausfüllen weder kopiert noch angezeigt.
+- Nach dem Ausfüllen ging die Vorschlagsliste unter dem Passwortfeld erneut auf.
+- **Ablageort beim Anlegen:** Die Auswahl von Ordner oder Team im Formular war unsichtbar, neue Einträge
+  landeten deshalb immer im persönlichen Tresor. Die Auswahl erscheint wieder, beim Bearbeiten als Ordnerwahl.
+- **Enter in der Vorschlagsliste:** Ein mit den Pfeiltasten markierter Vorschlag ließ sich nicht mit Enter
+  übernehmen.
+- Das Kopieren eines nicht geheimen Zusatzfelds im Eintrag schlug fehl.
+- **Lesbarkeit:** Graue Hinweistexte und Adressen waren zu kontrastarm; alle Texte erfüllen jetzt den
+  üblichen Mindestkontrast. Bei Tastaturbedienung ist der Fokus überall sichtbar.
+- Die Einstellungsseite ordnete „Entsperren mit dem Gerät" und das Tastenkürzel in die Knopfzeile der
+  Sicherheitseinstellungen ein; beide haben jetzt eigene Abschnitte.
+
 ## [2.8.0] - 2026-10-04
 
 ### Hinzugefügt
