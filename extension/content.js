@@ -256,7 +256,10 @@ function init() {
             if (!IS_TOP && !VaultUrl.matches(msg.urls || '', location.href)) return;
             const filled = fillFromPopup(msg);
             if (!IS_TOP && !filled) return;
-            sendResponse({ ok: true });
+            if (filled) { sendResponse({ ok: true, filled: true }); return true; }
+            // Die Hauptseite hat selbst kein Anmeldefeld. Sie wartet kurz, ob ein
+            // Rahmen ausgefüllt hat – dessen Antwort gilt dann, sonst diese.
+            setTimeout(() => sendResponse({ ok: true, filled: false }), 250);
             return true;
         }
         if (msg && msg.type === 'VAULT_INSERT') {
@@ -312,15 +315,19 @@ function fillFromPopup(msg) {
 
     // In einem Rahmen ohne Anmeldefelder gibt es nichts zu tun.
     if (!IS_TOP && !userField && !passField) return false;
+    const found = !!(userField || passField);
     if (userField && msg.username) setFieldValue(userField, msg.username);
     if (passField && msg.password) setFieldValue(passField, msg.password);
     else if (msg.password) chrome.runtime.sendMessage({ type: 'SET_PENDING_FILL', id: msg.id, pw: msg.password, user: msg.username || '' });
 
+    // Vorgemerkt hat den Eintrag bereits der Absender (Popup oder Worker). Ein Rahmen
+    // meldet sich nur, wenn bei ihm selbst ein 2FA-Feld steht – sonst erschiene der
+    // Hinweis doppelt, einmal von der Hauptseite und einmal aus dem Rahmen.
     if (msg.has_totp && msg.id != null) {
-        armTotp(msg.id);
-        deliverTotp(msg.id, findOtpFields(passField || userField || document.body));
+        const otp = findOtpFields(passField || userField || document.body);
+        if (IS_TOP || otp.length) deliverTotp(msg.id, otp);
     }
-    return true;
+    return found;
 }
 
 function onFocusIn(e) {
@@ -651,14 +658,14 @@ async function fillEntry(entry, focused) {
 // Nach dem Ausfüllen eines Eintrags mit 2FA bleibt der Eintrag kurz vorgemerkt.
 // Taucht danach ein 2FA-Feld auf – auf derselben oder einer Folgeseite –, landet
 // ein frischer Code in der Zwischenablage, sodass Strg+V genügt.
-const TOTP_ARM_TTL   = 5 * 60 * 1000; // Vormerkung nach dem Ausfüllen
 const TOTP_RECOPY_MS = 5000;          // Mindestabstand zwischen zwei Kopiervorgängen
 let lastTotpCopy = 0;
 let totpRequestPending = false;  // Fokus und Seiten-Scan können gleichzeitig auslösen
 const totpServedFields = new WeakSet();
 
+// Die Vormerkung führt der Worker, je Tab: Ein anderer Tab bekommt den Code nicht.
 function armTotp(entryId) {
-    try { chrome.storage.local.set({ __armedTotp: { id: entryId, ts: Date.now() } }); } catch (e) { /* ignore */ }
+    try { chrome.runtime.sendMessage({ type: 'ARM_TOTP', id: entryId }, () => { void chrome.runtime.lastError; }); } catch (e) { /* ignore */ }
 }
 
 function deliverTotp(entryId, fields, done) {
@@ -687,20 +694,16 @@ function serveArmedTotp(fields, oncePerField) {
     if (!relevant.length || totpRequestPending) return;
     if (Date.now() - lastTotpCopy < TOTP_RECOPY_MS) return;
     totpRequestPending = true;
-    chrome.storage.local.get(['__armedTotp', 'totpAutoCopy'], res => {
-        const armed = res.__armedTotp;
-        if (res.totpAutoCopy === false || !armed || Date.now() - armed.ts > TOTP_ARM_TTL) {
-            totpRequestPending = false;
-            return;
-        }
+    // Der Worker entscheidet: nur für den Tab der Anmeldung, in einem eingebetteten
+    // Rahmen nur für Einträge seiner eigenen Adresse, und nur wenn eingeschaltet.
+    chrome.runtime.sendMessage({ type: 'GET_ARMED_TOTP' }, t => {
+        void chrome.runtime.lastError;
+        totpRequestPending = false;
+        if (!t || !t.code) return;
         relevant.forEach(f => totpServedFields.add(f));
-        if (IS_TOP) { deliverTotp(armed.id, null, () => { totpRequestPending = false; }); return; }
-        // Eingebetteter Rahmen: nur, wenn der vorgemerkte Eintrag zu seiner Adresse gehört.
-        chrome.runtime.sendMessage({ type: 'GET_MATCHING_ENTRIES', url: location.href }, resp => {
-            const own = (resp && resp.entries || []).some(e => String(e.id) === String(armed.id) && VaultUrl.matches(e.url, location.href));
-            if (own) deliverTotp(armed.id, null, () => { totpRequestPending = false; });
-            else totpRequestPending = false;
-        });
+        lastTotpCopy = Date.now();
+        vaultClipCopy(t.code);
+        showTotpNotification(t.code, t.remaining);
     });
 }
 
@@ -886,16 +889,19 @@ function showCaptureBanner(c) {
     });
     setTimeout(() => { if (host.isConnected) { decideCapture({ action: 'dismiss' }); host.remove(); } }, 60000);
 }
+// Auch die kurzen Meldungen liegen abgeschirmt: Eine nennt den Namen der Instanz.
 function showToastNotice(text) {
+    const host = document.createElement('div');
+    host.style.cssText = 'all:initial;position:fixed;bottom:18px;right:18px;z-index:2147483647;';
     const n = document.createElement('div');
     Object.assign(n.style, {
-        position: 'fixed', bottom: '18px', right: '18px', background: '#111827', color: '#fff', padding: '9px 13px',
-        borderRadius: '8px', fontSize: '12.5px', fontFamily: VaultTheme.FONT,
-        zIndex: '2147483647', boxShadow: '0 4px 16px rgba(0,0,0,.35)',
+        background: '#111827', color: '#fff', padding: '9px 13px', borderRadius: '8px', fontSize: '12.5px',
+        fontFamily: VaultTheme.FONT, boxShadow: '0 4px 16px rgba(0,0,0,.35)',
     });
     n.textContent = text;
-    document.documentElement.appendChild(n);
-    setTimeout(() => n.remove(), 2200);
+    host.attachShadow({ mode: 'closed' }).appendChild(n);
+    document.documentElement.appendChild(host);
+    setTimeout(() => host.remove(), 2200);
 }
 
 // ── TOTP-Benachrichtigung (unten rechts) ────────────────────────────────────

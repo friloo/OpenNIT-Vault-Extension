@@ -12,9 +12,10 @@
  * eingebettet), fremd.test (kein Eintrag). Alle zeigen auf den Testserver.
  */
 const http = require('http');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { EXT_DIR, sleep, until, checks, launchExtension, contentWorld } = require('./helpers');
+const { EXT_DIR, sleep, until, checks, launchExtension, contentWorld, stopWorker } = require('./helpers');
 
 const t = checks('Erweiterung');
 const ok = t.ok;
@@ -24,12 +25,13 @@ const deleted = new Set();
 
 const FORM_LOGIN = '<!doctype html><title>Anmeldung</title><form><input id="user" name="username" autocomplete="username"><input id="pw" type="password" name="password" autocomplete="current-password"><button type="button">Anmelden</button></form>';
 const FORM_NEW   = '<!doctype html><title>Registrierung</title><form><input id="user" autocomplete="username"><input id="pw" type="password" autocomplete="new-password"><input type="password" id="pw2"></form>';
+const FORM_OTP   = '<!doctype html><title>Zweiter Schritt</title><form><input id="code" autocomplete="one-time-code" inputmode="numeric"></form>';
 const pageFrame  = () => `<!doctype html><title>Portal</title><h1>Portal</h1><iframe id="f" src="http://sso.test:${port}/login" width="420" height="220"></iframe>`;
 
 const site = host => `http://${host}:${port}`;
 function entries() {
     return [
-        { id: 1, title: 'Testportal Admin', username: 'admin@firma.de', url: site('portal.test'), has_totp: false, can_write: true, favorite: false, field_count: 1, passkey_count: 0, expires_at: '2027-03-31 00:00:00', has_favicon: false },
+        { id: 1, title: 'Testportal Admin', username: 'admin@firma.de', notes: 'nur für den Tresor', url: site('portal.test'), has_totp: false, can_write: true, favorite: false, field_count: 1, passkey_count: 0, expires_at: '2027-03-31 00:00:00', has_favicon: false },
         { id: 2, title: 'Testportal Benutzer', username: 'max@firma.de', url: site('portal.test'), has_totp: true, can_write: true, field_count: 0, passkey_count: 0, has_favicon: false },
         { id: 3, title: 'Anderes System', username: 'root', url: 'https://example.org', can_write: true, field_count: 0, passkey_count: 0, has_favicon: false },
         { id: 4, title: 'Anmeldedienst', username: 'sso@firma.de', url: site('sso.test'), can_write: true, field_count: 0, passkey_count: 0, has_favicon: false },
@@ -50,6 +52,7 @@ const server = http.createServer((q, r) => {
             r.setHeader('content-type', 'text/html; charset=utf-8');
             if (u.pathname === '/neu') return r.end(FORM_NEW);
             if (u.pathname === '/rahmen') return r.end(pageFrame());
+            if (u.pathname === '/otp') return r.end(FORM_OTP);
             return r.end(FORM_LOGIN);
         }
         const p = u.pathname.replace('/api/vault/extension', '');
@@ -62,6 +65,13 @@ const server = http.createServer((q, r) => {
         if (p === '/entries' && q.method === 'GET') return json({ ok: true, entries: entries() });
         if (p === '/entries/health') return json({ ok: true, entries: {} });
         if (p === '/targets') return json({ ok: true, personal: { folders: [] }, teams: [] });
+        if (p === '/entries' && q.method === 'POST') return json({ ok: true, id: 99 });
+        if (p === '/passkeys') {
+            const rp = u.searchParams.get('rp_id');
+            return json({ ok: true, passkeys: rp === 'portal.test' ? [{ id: 5, credential_id: 'A', title: 'Testportal Admin', user_name: 'admin@firma.de' }]
+                : rp === '127.0.0.1' ? [{ id: 7, credential_id: 'QUJD', title: 'Lokaler Dienst', user_name: 'lokal@firma.de' }] : [] });
+        }
+        if (/^\/passkeys\/[567]\/assert$/.test(p)) return json({ ok: true, credential_id: 'QUJD', auth_data: 'YXV0aA', signature: 'c2ln', user_handle: 'dXNlcg' });
         let m;
         if ((m = /^\/entries\/(\d+)\/password$/.exec(p))) return json({ ok: true, password: 'pw-' + m[1] });
         if ((m = /^\/entries\/(\d+)\/totp$/.exec(p))) return json({ ok: true, code: '123456', remaining: 20 });
@@ -219,6 +229,112 @@ const ARM_MS = 400;
     ok('Worker verweigert fremdes Passwort', (await world.eval(`chrome.runtime.sendMessage({ type: 'GET_PASSWORD', id: 3 }).then(r => r.password)`)) === null);
     ok('Worker liefert eigenes Passwort', (await world.eval(`chrome.runtime.sendMessage({ type: 'GET_PASSWORD', id: 1 }).then(r => r.password)`)) === 'pw-1');
 
+    // ── 4b. Der Worker prüft, von welcher Seite eine Anfrage kommt ──
+    // Die Welt der Inhaltsskripte steht hier für eine Seite, die sich als Inhaltsskript ausgibt.
+    const ask = (w, msg) => w.eval(`chrome.runtime.sendMessage(${JSON.stringify(msg)})`);
+    const callsTo = re => calls.filter(c => re.test(c.p)).length;
+    const all = await ask(world, { type: 'GET_ENTRIES' });
+    ok('Seite bekommt nicht die ganze Liste', !!all && all.ok === false && !all.entries, all);
+    const extras = await ask(world, { type: 'GET_FIELDS', id: 1 });
+    ok('Seite bekommt keine Zusatzfelder', !!extras && extras.ok === false && !extras.fields, extras);
+    const delBefore = callsTo(/\/delete$/);
+    await ask(world, { type: 'DELETE_ENTRY', id: 1 });
+    await ask(world, { type: 'UPDATE_ENTRY', id: 1, entry: { title: 'x', password: 'y' } });
+    ok('Seite kann nichts löschen oder ändern', callsTo(/\/delete$/) === delBefore && !calls.some(c => c.m === 'POST' && c.p === '/entries/1'));
+    const mine = await ask(world, { type: 'GET_MATCHING_ENTRIES', url: 'https://example.org/' });
+    ok('Vorschläge richten sich nach der echten Adresse, nicht nach der genannten', !!mine && mine.entries.length === 2 && mine.entries.every(e => /^Testportal/.test(e.title)), mine);
+    ok('Seite erfährt keine Notizen', !!mine && mine.entries.every(e => !('notes' in e)) && mine.entries.every(e => !('expires_at' in e)));
+    ok('2FA-Code eines fremden Eintrags verweigert', (await ask(world, { type: 'GET_TOTP', id: 4 })) === null);
+    const ownCode = await ask(world, { type: 'GET_TOTP', id: 2 });
+    ok('2FA-Code des eigenen Eintrags geliefert', !!ownCode && ownCode.code === '123456', ownCode);
+    // Passkeys: nur für die eigene Adresse, und nur Schlüssel dieser Adresse
+    const pkBefore = callsTo(/^\/passkeys/);
+    const foreignRp = await ask(world, { type: 'PASSKEYS_FOR_RP', rpId: 'example.org' });
+    const foreignSig = await ask(world, { type: 'PASSKEY_ASSERT', id: 5, rpId: 'example.org', challenge: 'AQID' });
+    ok('Passkeys einer fremden Adresse verweigert', foreignRp.ok === false && foreignSig.ok === false && callsTo(/^\/passkeys/) === pkBefore, { foreignRp, foreignSig });
+    const wrongKey = await ask(world, { type: 'PASSKEY_ASSERT', id: 6, rpId: 'portal.test', challenge: 'AQID' });
+    ok('Signatur mit einem Passkey einer anderen Adresse verweigert', wrongKey.ok === false && callsTo(/\/assert$/) === 0, wrongKey);
+    const ownHash = await ask(world, { type: 'PASSKEY_ASSERT', id: 5, rpId: 'portal.test', clientDataHash: 'h' });
+    ok('Signatur über selbst gebaute Client-Daten verweigert', ownHash.ok === false && callsTo(/\/assert$/) === 0, ownHash);
+    const sig = await ask(world, { type: 'PASSKEY_ASSERT', id: 5, rpId: 'portal.test', challenge: 'AQID' });
+    const sigData = sig && sig.client_data_json ? JSON.parse(Buffer.from(sig.client_data_json, 'base64url').toString()) : {};
+    ok('Signatur mit dem eigenen Passkey nennt die echte Herkunft', !!sig && sig.ok === true && callsTo(/^\/passkeys\/5\/assert$/) === 1 && sigData.origin === site('portal.test') && sigData.challenge === 'AQID' && sigData.type === 'webauthn.get', { sig, sigData });
+    ok('Passkey nicht bei fremdem Eintrag ablegbar', (await ask(world, { type: 'PASSKEY_CREATE', rpId: 'portal.test', challenge: 'AQID', entryId: 3, userHandle: 'dQ', userName: 'x' })).ok === false && !calls.some(c => c.m === 'POST' && c.p === '/passkeys'));
+
+    // Ganzer Weg einer Passkey-Anmeldung: Seite fragt, Dialog erscheint, echter Klick wählt
+    const local = `http://127.0.0.1:${port}`;
+    const pk = watch(await ctx.newPage());
+    await pk.goto(local + '/login');
+    await pk.bringToFront();
+    ok('Seite sieht den Tresor als Passkey-Gerät', await until(() => pk.evaluate(() => window.__onvPasskeyPatched === true && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())));
+    await pk.evaluate(() => {
+        window.__pk = navigator.credentials.get({ publicKey: { challenge: new Uint8Array([1, 2, 3, 4]), rpId: '127.0.0.1' } }).then(c => ({
+            id: c.id, inst: c instanceof PublicKeyCredential, data: new TextDecoder().decode(c.response.clientDataJSON),
+            sig: new TextDecoder().decode(c.response.signature), json: c.toJSON().response.clientDataJSON,
+        }), e => ({ err: String(e) }));
+    });
+    const pkWorld = await contentWorld(ctx, pk);
+    const PK_ITEM = `(() => { const h = document.getElementById('__onv_passkey_ui__'); const it = h && chrome.dom.openOrClosedShadowRoot(h).querySelector('.it'); if (!it) return null; const r = it.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, text: it.textContent }; })()`;
+    const item = await until(() => pkWorld.eval(PK_ITEM));
+    ok('Passkey-Dialog zeigt den Passkey der Seite', !!item && /Lokaler Dienst/.test(item.text), item);
+    if (item) await pk.mouse.click(item.x, item.y);
+    const got = await pk.evaluate(() => Promise.race([window.__pk, new Promise(r => setTimeout(() => r({ err: 'keine Antwort' }), 5000))]));
+    const gotData = got && got.data ? JSON.parse(got.data) : {};
+    const signed = calls.find(c => c.p === '/passkeys/7/assert');
+    const wantHash = got && got.data ? crypto.createHash('sha256').update(got.data).digest('base64url') : '';
+    ok('Passkey-Anmeldung liefert die Signatur an die Seite', !!got && !got.err && got.inst === true && got.id === 'QUJD' && got.sig === 'sig', got);
+    ok('Client-Daten nennen Herkunft und Aufgabe der Seite', gotData.type === 'webauthn.get' && gotData.challenge === 'AQIDBA' && gotData.origin === local && gotData.crossOrigin === false, gotData);
+    ok('Server signiert genau diese Client-Daten', !!signed && new URLSearchParams(signed.body).get('client_data_hash') === wantHash && wantHash !== '', signed);
+    await pk.close();
+
+    // ── 4c. 2FA-Code für den zweiten Schritt: nur im Tab der Anmeldung ──
+    // Im Tab „portal" wurde eben ein Eintrag mit 2FA ausgefüllt.
+    const strange = watch(await ctx.newPage());
+    await strange.goto(site('fremd.test') + '/otp');
+    const sworld = await contentWorld(ctx, strange);
+    await strange.bringToFront();
+    await strange.click('#code');
+    await sleep(900);
+    ok('Anderer Tab: kein 2FA-Hinweis', (await strange.evaluate(() => !!document.getElementById('__vault_totp_notif__'))) === false);
+    ok('Anderer Tab: kein vorgemerkter Code', (await ask(sworld, { type: 'GET_ARMED_TOTP' })) === null && (await ask(sworld, { type: 'GET_TOTP', id: 2 })) === null);
+    const step = watch(await ctx.newPage());
+    await step.goto(site('portal.test') + '/login');
+    const stepWorld = await contentWorld(ctx, step);
+    await step.bringToFront();
+    await step.click('#user');
+    await until(async () => /Testportal Benutzer/.test(await stepWorld.eval(DROP_TEXT) || ''));
+    await clickItem(step, stepWorld, 1);
+    ok('Klick auf einen Vorschlag füllt aus', await filled(step, 'max@firma.de', 'pw-2'));
+    await step.goto(site('sso.test') + '/otp');
+    const NOTE2 = `(() => { const h = document.getElementById('__vault_totp_notif__'); return h ? chrome.dom.openOrClosedShadowRoot(h).textContent : null; })()`;
+    ok('Folgeseite im selben Tab: 2FA-Code liegt bereit, auch auf anderem Host', await until(async () => /123 456/.test(await (await contentWorld(ctx, step)).eval(NOTE2) || '')));
+    await step.close();
+
+    // ── 4d. „Passwort speichern?" ──
+    await strange.goto(site('fremd.test') + '/login');
+    // Eine Seite kann weder den Host fälschen noch das Angebot auf einen anderen Eintrag lenken
+    await ask(sworld, { type: 'SET_PENDING_CAPTURE', data: { host: 'bank.de', origin: 'https://bank.de', url: 'https://bank.de/', user: 'x', pw: 'y' } });
+    const forged = await ask(sworld, { type: 'TAKE_PENDING_CAPTURE' });
+    ok('Speichern-Hinweis nennt den echten Host', !!forged && !!forged.capture && forged.capture.host === 'fremd.test' && forged.capture.kind === 'save', forged);
+    const hijack = await ask(sworld, { type: 'CAPTURE_DECISION', decision: { action: 'update', entryId: 1 } });
+    ok('Seite kann kein fremdes Passwort überschreiben', !!hijack && hijack.ok === false && !calls.some(c => c.m === 'POST' && c.p === '/entries/1'), hijack);
+    // Echte Anmeldung: Hinweis erscheint, und Speichern klappt auch, wenn der Browser
+    // den Worker inzwischen beendet hat.
+    await strange.fill('#user', 'neu@firma.de');
+    await strange.fill('#pw', 'geheim-123');
+    await strange.press('#pw', 'Enter');
+    const BANNER = `(() => { const h = document.getElementById('__vault_capture_banner__'); return h ? chrome.dom.openOrClosedShadowRoot(h) : null; })()`;
+    let bworld = null;
+    ok('Speichern-Hinweis erscheint nach dem Anmelden', await until(async () => { bworld = await contentWorld(ctx, strange); return /Passwort speichern\?/.test(await bworld.eval(`(r => r ? r.textContent : '')(${BANNER})`)); }, 8000, 300));
+    ok('Worker wird beendet', await stopWorker(b, ext));
+    const okBtn = await bworld.eval(`(() => { const r = ${BANNER}.querySelector('.ok').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await strange.mouse.click(okBtn.x, okBtn.y);
+    const saved = await until(() => calls.find(c => c.m === 'POST' && c.p === '/entries'));
+    const savedForm = saved ? new URLSearchParams(saved.body) : null;
+    ok('Speichern nach beendetem Worker legt den Eintrag an', !!savedForm && savedForm.get('title') === 'fremd.test' && savedForm.get('username') === 'neu@firma.de' && savedForm.get('password') === 'geheim-123' && savedForm.get('url') === site('fremd.test'), saved);
+    ok('Hinweis verschwindet nach dem Speichern', await until(() => strange.evaluate(() => !document.getElementById('__vault_capture_banner__'))));
+    await strange.close();
+
     // ── 5. Eingebetteter Rahmen eines anderen Hosts ──
     const beforeFrames = statusCalls();
     const host = watch(await ctx.newPage());
@@ -234,6 +350,15 @@ const ARM_MS = 400;
     ok('Rahmen: Klick füllt aus', await filled(frame, 'sso@firma.de', 'pw-4'));
     ok('Rahmen: fremdes Passwort verweigert', (await fworld.eval(`chrome.runtime.sendMessage({ type: 'GET_PASSWORD', id: 1 }).then(r => r.password)`)) === null);
     ok('Rahmen: fremder 2FA-Code verweigert', (await fworld.eval(`chrome.runtime.sendMessage({ type: 'GET_TOTP', id: 2 })`)) === null);
+    // Merkt der Rahmen seinen Eintrag für den zweiten Schritt vor, bekommt die umgebende Seite den Code nicht
+    await ask(fworld, { type: 'ARM_TOTP', id: 4 });
+    const hworld = await contentWorld(ctx, host);
+    const outer = [await ask(hworld, { type: 'GET_ARMED_TOTP' }), await ask(hworld, { type: 'GET_TOTP', id: 4 })];
+    const inner = await ask(fworld, { type: 'GET_ARMED_TOTP' });
+    ok('Rahmen: sein 2FA-Code geht nicht an die umgebende Seite', outer[0] === null && outer[1] === null && !!inner && inner.code === '123456', { outer, inner });
+    const framePk = await ask(fworld, { type: 'PASSKEYS_FOR_RP', rpId: 'sso.test' });
+    const frameCap = await ask(fworld, { type: 'CAPTURE_DECISION', decision: { action: 'save' } });
+    ok('Rahmen: keine Passkeys, kein Speichern-Hinweis', framePk.ok === false && frameCap.ok === false, { framePk, frameCap });
     // Ausfüllen aus dem Popup für einen Eintrag der Hauptseite: Der Rahmen bleibt leer
     const clearFrame = () => frame.evaluate(() => { document.getElementById('user').value = ''; document.getElementById('pw').value = ''; });
     const fillTab = msg => ext.evaluate(async ([u, m]) => { const [tab] = await chrome.tabs.query({ url: u + '/rahmen' }); return chrome.tabs.sendMessage(tab.id, m).then(r => r || null, () => null); }, [site('portal.test'), msg]);
@@ -322,6 +447,36 @@ const ARM_MS = 400;
     const opt = watch(await ctx.newPage());
     await opt.goto(EXT + 'options.html?login=1');
     ok('Anmeldung startet von selbst', await until(async () => /Anmeldung/.test(await opt.textContent('#ssoMsg')) && !opt.url().includes('login=1')));
+
+    await opt.close();
+
+    // ── 10. Die Anmeldung gehört zu genau einem Server ──
+    const set = watch(await ctx.newPage());
+    const login = () => set.evaluate(u => new Promise(r => chrome.storage.local.set({ serverUrl: u, apiRefreshToken: 'refX', apiRefreshExpiresAt: Date.now() + 864e5 }, r)), api);
+    const stored = () => set.evaluate(() => new Promise(r => chrome.storage.local.get(['serverUrl', 'apiRefreshToken'], r)));
+    await set.goto(EXT + 'options.html');
+    await login();
+    await set.reload();
+    await until(() => set.isVisible('#btnLogout'));
+    // Abmelden widerruft beim Server der Anmeldung, nicht bei der Adresse im Feld
+    await set.fill('#serverUrl', 'http://127.0.0.1:9/woanders');
+    await set.click('#btnLogout');
+    const revoke = await until(() => calls.find(c => c.p === '/oauth/revoke'));
+    const loggedOut = await until(async () => !(await stored()).apiRefreshToken && /Abgemeldet/.test(await set.textContent('#ssoMsg')));
+    ok('Abmelden widerruft beim eigenen Server', !!revoke && new URLSearchParams(revoke.body).get('token') === 'refX' && !!loggedOut, revoke);
+    // Dieselbe Adresse speichern behält die Anmeldung, eine andere verwirft sie
+    await login();
+    await set.reload();
+    await set.fill('#serverUrl', api);
+    await set.click('#btnSave');
+    await sleep(300);
+    // (der Worker darf den Schlüssel inzwischen erneuert haben)
+    const kept = await stored();
+    ok('Gleiche Adresse: Anmeldung bleibt', !!kept.apiRefreshToken && kept.serverUrl === api, kept);
+    await set.fill('#serverUrl', 'https://anderer-server.test');
+    await set.click('#btnSave');
+    ok('Andere Adresse: Anmeldung verworfen', await until(async () => { const c = await stored(); return c.serverUrl === 'https://anderer-server.test' && !c.apiRefreshToken; }), await stored());
+    ok('Andere Adresse: Hinweis auf neue Anmeldung', /neu anmelden/.test(await set.textContent('#savedMsg')));
 
     ok('Keine Seitenfehler', errs.length === 0, errs.slice(0, 5));
     await b.close();

@@ -31,14 +31,15 @@
     function rpIdAllowed(rpId) {
         const host = location.hostname.toLowerCase();
         rpId = String(rpId || '').toLowerCase();
-        return !!rpId && /^[a-z0-9.-]+$/.test(rpId) && (host === rpId || host.endsWith('.' + rpId));
+        return !!rpId && /^[a-z0-9.-]+$/.test(rpId) && (host === rpId || (rpId.includes('.') && host.endsWith('.' + rpId)));
     }
 
     async function serverReady() {
         if (apiVersion === null) {
-            const st = await send({ type: 'CHECK_STATUS' });
-            apiVersion = Number(st && st.api_version || 0);
-            if (st && st.app_name) appLabel = st.app_name;
+            // Aus dem Zwischenspeicher des Workers – ohne Statusabfrage je Seite.
+            const [v, l] = await Promise.all([send({ type: 'GET_API_VERSION' }), send({ type: 'GET_LABEL' })]);
+            apiVersion = Number(v && v.apiVersion || 0);
+            if (l && l.app_name) appLabel = l.app_name;
         }
         return apiVersion >= 2;
     }
@@ -156,9 +157,10 @@
         }
         if (!list.length) return { fallback: true };
 
-        const choose = k => send({ type: 'PASSKEY_ASSERT', id: k.id, clientDataHash: p.clientDataHash })
-            .then(a => (a && a.ok)
-                ? { ok: true, credentialId: a.credential_id, authenticatorData: a.auth_data, signature: a.signature, userHandle: a.user_handle }
+        // Die Client-Daten (mit der Herkunft der Seite) baut der Worker, nicht die Seite.
+        const choose = k => send({ type: 'PASSKEY_ASSERT', id: k.id, rpId: p.rpId, challenge: p.challenge })
+            .then(a => (a && a.ok && a.client_data_json)
+                ? { ok: true, credentialId: a.credential_id, authenticatorData: a.auth_data, signature: a.signature, userHandle: a.user_handle, clientDataJSON: a.client_data_json }
                 : { ok: false, name: 'NotAllowedError', error: (a && a.error) || 'Signatur fehlgeschlagen' });
 
         if (conditional) {
@@ -246,7 +248,7 @@
                     { label: 'Im Browser', onClick: () => { d.close(); resolve({ fallback: true }); } },
                     { label: 'Speichern', primary: true, onClick: async () => {
                         const msg = {
-                            type: 'PASSKEY_CREATE', rpId: p.rpId, rpName: p.rpName || '',
+                            type: 'PASSKEY_CREATE', rpId: p.rpId, rpName: p.rpName || '', challenge: p.challenge,
                             userHandle: p.userHandle, userName: p.userName || '', userDisplay: p.userDisplay || '',
                         };
                         if (sel.value) {
@@ -258,8 +260,8 @@
                         }
                         d.close();
                         const r = await send(msg);
-                        resolve((r && r.ok)
-                            ? { ok: true, credentialId: r.credential_id, attestationObject: r.attestation_object, authData: r.auth_data }
+                        resolve((r && r.ok && r.client_data_json)
+                            ? { ok: true, credentialId: r.credential_id, attestationObject: r.attestation_object, authData: r.auth_data, clientDataJSON: r.client_data_json }
                             : { ok: false, name: 'NotAllowedError', error: (r && r.error) || 'Passkey konnte nicht angelegt werden' });
                     } },
                 ]);
@@ -281,6 +283,7 @@
         try {
             result = kind === 'get' ? await handleGet(id, payload || {})
                    : kind === 'create' ? await handleCreate(id, payload || {})
+                   : kind === 'available' ? { available: await serverReady() }
                    : { fallback: true };
         } catch {
             result = { fallback: true };

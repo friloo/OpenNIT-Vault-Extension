@@ -115,15 +115,13 @@ async function notifyUnlocked() {
 }
 async function clearUnlocked() {
     setTimeout(refreshTabUi, 50);
-    await chrome.storage.session.remove('unlock');
-    await chrome.storage.local.remove('__armedTotp');
+    await chrome.storage.session.remove(['unlock', 'armedTotp', 'pendingCaptures']);
     clearPendingFills();
     cachedEntries = null; cacheTime = 0; faviconCache.clear();
     try { await apiFetch('/api/vault/extension/lock', { method: 'POST' }); } catch (e) { /* ignore */ }
 }
 async function onServerLocked() {
-    await chrome.storage.session.remove('unlock');
-    await chrome.storage.local.remove('__armedTotp');
+    await chrome.storage.session.remove(['unlock', 'armedTotp', 'pendingCaptures']);
     clearPendingFills();
     cachedEntries = null; cacheTime = 0;
     setTimeout(refreshTabUi, 50);
@@ -220,6 +218,105 @@ async function entryMatchesSender(entryId, sender) {
     const r = await fetchEntries();
     const e = (r.entries || []).find(x => String(x.id) === String(entryId));
     return !!e && VaultUrl.matches(e.url, sender.url || '');
+}
+// Inhaltsskripte laufen im Prozess der Webseite. Der Worker nimmt von dort nur die
+// Nachrichten an, die sie brauchen, und prüft jede gegen die Adresse des Absenders.
+// Alles Übrige – ganze Liste, Zusatzfelder, Anlegen, Ändern, Löschen, Geräteschlüssel –
+// bleibt Popup und Einstellungen vorbehalten.
+const PAGE_MESSAGES = new Set([
+    'GET_MATCHING_ENTRIES', 'GET_PASSWORD', 'GET_TOTP', 'ARM_TOTP', 'GET_ARMED_TOTP', 'GET_FAVICON', 'GET_LABEL',
+    'GET_API_VERSION', 'GET_LOCK', 'GET_TARGETS', 'OPEN_POPUP', 'SET_PENDING_FILL', 'TAKE_PENDING_FILL',
+    'CLIP_WRITE', 'SCHEDULE_CLIP_CLEAR', 'SET_PENDING_CAPTURE', 'TAKE_PENDING_CAPTURE', 'CAPTURE_DECISION',
+    'PASSKEYS_FOR_RP', 'PASSKEY_CREATE', 'PASSKEY_ASSERT',
+]);
+// Was eine Seite von einem Eintrag erfährt: nur, was Vorschlagsliste und Dialoge zeigen.
+function entryForPage(e) {
+    return {
+        id: e.id, title: e.title, username: e.username, url: e.url, has_totp: !!e.has_totp,
+        has_favicon: !!e.has_favicon, team_name: e.team_name || '', can_write: e.can_write,
+    };
+}
+// Passkeys gibt es nur in der Hauptseite und nur für eine Relying Party, die zu ihrer
+// Adresse gehört (gleicher Host oder übergeordnete Domain) – dieselbe Regel wie in der Brücke.
+function rpAllowedFor(rpId, sender) {
+    if (sender.frameId) return false;
+    let host = '';
+    try { host = new URL(sender.url || '').hostname.toLowerCase(); } catch (e) { return false; }
+    rpId = String(rpId || '').toLowerCase();
+    // Eine übergeordnete Domain braucht mindestens einen Punkt – „com" allein gilt nicht.
+    return !!rpId && /^[a-z0-9.-]+$/.test(rpId) && (host === rpId || (rpId.includes('.') && host.endsWith('.' + rpId)));
+}
+function b64urlOf(bytes) {
+    let s = '';
+    new Uint8Array(bytes).forEach(b => { s += String.fromCharCode(b); });
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+// Die Client-Daten einer WebAuthn-Anfrage entstehen hier und nicht in der Webseite:
+// Die Herkunft darin stammt vom Browser (`sender.url`). So kann eine Seite keine
+// Signatur anfordern, die eine andere Herkunft nennt – etwa die der Hauptdomain von
+// einer Unterdomain aus.
+function clientDataFor(type, challenge, sender) {
+    if (typeof challenge !== 'string' || !/^[A-Za-z0-9_-]{1,2048}$/.test(challenge)) return null;
+    let origin = '';
+    try { origin = new URL(sender.url || '').origin; } catch (e) { return null; }
+    if (!/^https?:\/\//.test(origin)) return null;
+    return new TextEncoder().encode(JSON.stringify({ type, challenge, origin, crossOrigin: false }));
+}
+async function passkeyAssert(msg, sender) {
+    if (!fromWebPage(sender) || !rpAllowedFor(msg.rpId, sender)) return { ok: false, error: 'Nicht erlaubt.' };
+    const cdj = clientDataFor('webauthn.get', msg.challenge, sender);
+    if (!cdj) return { ok: false, error: 'Nicht erlaubt.' };
+    // Der Passkey muss zu dieser Relying Party gehören, sonst ließe sich über eine
+    // fremde Seite eine Signatur für einen anderen Dienst anfordern.
+    const own = await apiCall('/api/vault/extension/passkeys?rp_id=' + encodeURIComponent(msg.rpId));
+    if (!own.ok || !(own.passkeys || []).some(k => String(k.id) === String(msg.id))) return { ok: false, error: 'Nicht erlaubt.' };
+    const hash = await crypto.subtle.digest('SHA-256', cdj);
+    const r = await apiCall(`/api/vault/extension/passkeys/${msg.id}/assert`, postOpts(formBody({ client_data_hash: b64urlOf(hash) })));
+    if (r && r.ok) r.client_data_json = b64urlOf(cdj);
+    return r;
+}
+
+// ── 2FA-Code für den nächsten Schritt ───────────────────────────────────────
+// Nach dem Ausfüllen eines Eintrags mit 2FA bleibt er für diesen Tab kurz vorgemerkt:
+// Taucht dort ein 2FA-Feld auf, auch auf einer Folgeseite, liegt ein frischer Code
+// bereit. Die Vormerkung gilt nur für den Tab der Anmeldung und liegt im
+// Sitzungsspeicher (nur Arbeitsspeicher).
+const TOTP_ARM_TTL = 5 * 60 * 1000;
+async function armedTotps() {
+    const sess = await chrome.storage.session.get(['armedTotp']);
+    const all = (sess.armedTotp && typeof sess.armedTotp === 'object') ? sess.armedTotp : {};
+    Object.keys(all).forEach(k => { if (Date.now() - all[k].ts > TOTP_ARM_TTL) delete all[k]; });
+    return all;
+}
+async function armTotp(tabId, entryId, ownOnly) {
+    if (tabId == null || entryId == null) return;
+    const all = await armedTotps();
+    all[tabId] = { id: String(entryId), ts: Date.now(), ownOnly: !!ownOnly };
+    await chrome.storage.session.set({ armedTotp: all });
+}
+// Wurde in einem eingebetteten Rahmen ausgefüllt (ownOnly), bekommt die umgebende
+// Seite den Code nicht: Sie könnte den Rahmen nur eingebunden haben, um ihn abzugreifen.
+async function armedTotpFor(tabId, forOtherHost) {
+    if (tabId == null) return null;
+    const a = (await armedTotps())[tabId];
+    if (!a || (forOtherHost && a.ownOnly)) return null;
+    return a.id;
+}
+// Darf diese Seite den 2FA-Code des Eintrags bekommen? Ja, wenn der Eintrag zu ihrer
+// Adresse gehört. Die Hauptseite außerdem, wenn er für ihren Tab vorgemerkt ist – der
+// zweite Schritt liegt oft auf einem anderen Host als der erste.
+async function totpAllowed(entryId, sender) {
+    if (await entryMatchesSender(entryId, sender)) return true;
+    if (sender.frameId) return false;
+    return (await armedTotpFor(sender.tab.id, true)) === String(entryId);
+}
+async function armedTotpCode(sender) {
+    const cfg = await new Promise(r => chrome.storage.local.get(['totpAutoCopy'], r));
+    if (cfg.totpAutoCopy === false) return null;
+    const id = await armedTotpFor(sender.tab && sender.tab.id);
+    if (!id) return null;
+    if (!(await totpAllowed(id, sender))) return null;
+    return fetchTotp(id);
 }
 
 /**
@@ -375,41 +472,76 @@ async function getHealth() {
     if (r.ok) { healthCache = r; healthTime = Date.now(); }
     return r;
 }
-async function passkeyCreate(m) {
+async function passkeyCreate(m, sender) {
+    if (!fromWebPage(sender)) return { ok: false, error: 'Nicht erlaubt.' };
+    const cdj = clientDataFor('webauthn.create', m.challenge, sender);
+    if (!cdj) return { ok: false, error: 'Nicht erlaubt.' };
+    // Ablegen nur bei einem Eintrag, der zu dieser Seite gehört (oder als neuer Eintrag).
+    if (m.entryId && !(await entryMatchesSender(m.entryId, sender))) return { ok: false, error: 'Nicht erlaubt.' };
     if ((await apiVersion()) < 2) return { ok: false, error: 'Server zu alt.' };
     const r = await apiCall('/api/vault/extension/passkeys', postOpts(formBody({
         rp_id: m.rpId, rp_name: m.rpName, user_handle: m.userHandle, user_name: m.userName, user_display: m.userDisplay,
         entry_id: m.entryId, title: m.title, team_id: m.teamId, folder_id: m.folderId,
     })));
-    if (r.ok) { cachedEntries = null; cacheTime = 0; }
+    if (r.ok) { cachedEntries = null; cacheTime = 0; r.client_data_json = b64urlOf(cdj); }
     return r;
 }
 
 // ── Beim Anmelden erfasste Zugangsdaten („Passwort speichern?") ─────────────
-// Das Passwort bleibt bis zur Entscheidung nur hier im Speicher, je Tab, mit
-// kurzer Verfallszeit; die Seite bekommt nur Anzeigedaten zurück.
+// Das Passwort bleibt bis zur Entscheidung im Sitzungsspeicher der Erweiterung: nur
+// Arbeitsspeicher, je Tab, mit kurzer Verfallszeit. Dort übersteht es, dass der
+// Browser den Worker nach 30 Sekunden Ruhe beendet, während der Hinweis noch offen
+// ist. Die Seite bekommt nur Anzeigedaten zurück.
 const CAPTURE_TTL = 90 * 1000;
-const pendingCaptures = new Map(); // tabId -> { host, origin, url, user, pw, ts }
 
 async function neverSaveHosts() {
     const c = await new Promise(r => chrome.storage.local.get(['neverSaveHosts'], r));
     return Array.isArray(c.neverSaveHosts) ? c.neverSaveHosts : [];
 }
-function setPendingCapture(tabId, data) {
-    if (tabId == null || !data || !data.pw) return;
-    pendingCaptures.set(tabId, Object.assign({ ts: Date.now() }, data));
+async function captures() {
+    const sess = await chrome.storage.session.get(['pendingCaptures']);
+    const all = (sess.pendingCaptures && typeof sess.pendingCaptures === 'object') ? sess.pendingCaptures : {};
+    Object.keys(all).forEach(k => { if (Date.now() - all[k].ts > CAPTURE_TTL) delete all[k]; });
+    return all;
+}
+async function putCapture(tabId, c) {
+    const all = await captures();
+    if (c) all[tabId] = c; else delete all[tabId];
+    await chrome.storage.session.set({ pendingCaptures: all });
+}
+// Nur die Hauptseite erfasst Anmeldungen. Host und Adresse kommen vom Browser
+// (`sender.url`), nicht aus der Nachricht.
+function captureSender(sender) {
+    if (!sender || !sender.tab || sender.tab.id == null || sender.frameId) return null;
+    try {
+        const u = new URL(sender.url || '');
+        if (!/^https?:$/.test(u.protocol)) return null;
+        return { tabId: sender.tab.id, host: VaultUrl.host(u.href), origin: u.origin, url: u.href };
+    } catch (e) { return null; }
+}
+async function setPendingCapture(sender, data) {
+    const from = captureSender(sender);
+    if (!from || !data || !data.pw) return;
+    await putCapture(from.tabId, { ts: Date.now(), host: from.host, origin: from.origin, url: from.url, user: String(data.user || ''), pw: String(data.pw) });
 }
 // Bewertet den Auftrag eines Tabs: nichts zu tun, speichern oder aktualisieren.
-async function evaluateCapture(tabId) {
-    const c = pendingCaptures.get(tabId);
+// Das Ergebnis wird am Auftrag vermerkt; die spätere Entscheidung der Seite kann
+// nur dieses Angebot annehmen, nicht ein anderes wählen.
+async function evaluateCapture(sender) {
+    const from = captureSender(sender);
+    if (!from) return null;
+    const tabId = from.tabId;
+    const c = (await captures())[tabId];
     if (!c) return null;
-    const drop = () => { pendingCaptures.delete(tabId); return null; };
-    if (Date.now() - c.ts > CAPTURE_TTL) return drop();
+    const drop = async () => { await putCapture(tabId, null); return null; };
     if ((await neverSaveHosts()).includes(c.host)) return drop();
     if (!(await isUnlocked())) return drop();
     const r = await fetchEntries();
     if (!r.entries) return drop();
 
+    // Mit dem ersten Angebot steht der Hinweis (60 s). Die Frist läuft dann einmal neu,
+    // egal wie lange die Seite geladen hat; spätere Abfragen verlängern sie nicht.
+    const shownAt = c.offer ? c.ts : Date.now();
     const matches = r.entries.filter(e => VaultUrl.matches(e.url, c.url));
     if (matches.length) {
         // Für diese Seite gibt es bereits einen Zugang im Tresor – „Speichern" wird
@@ -424,29 +556,38 @@ async function evaluateCapture(tabId) {
         }
         const target = sameUser.find(e => e.can_write !== false);
         if (!target) return drop();
+        await putCapture(tabId, Object.assign({}, c, { ts: shownAt, offer: { kind: 'update', entryId: target.id } }));
         return { kind: 'update', host: c.host, user: c.user, entry: { id: target.id, title: target.title } };
     }
     const targets = (await apiVersion()) >= 2 ? await getTargets() : null;
+    await putCapture(tabId, Object.assign({}, c, { ts: shownAt, offer: { kind: 'save' } }));
     return { kind: 'save', host: c.host, user: c.user, targets: targets && targets.ok ? targets : null };
 }
-async function decideCapture(tabId, d) {
-    const c = pendingCaptures.get(tabId);
-    pendingCaptures.delete(tabId);
+async function decideCapture(sender, d) {
+    const from = captureSender(sender);
+    if (!from) return { ok: false, error: 'Nicht erlaubt.' };
+    const c = (await captures())[from.tabId];
+    await putCapture(from.tabId, null);
     if (!d || d.action === 'dismiss') return { ok: true };
     if (d.action === 'never') {
         const hosts = await neverSaveHosts();
-        if (c && !hosts.includes(c.host)) hosts.push(c.host);
+        // Gemeint ist die Seite der Anmeldung; der Hinweis kann schon auf der Folgeseite stehen.
+        const host = c ? c.host : from.host;
+        if (host && !hosts.includes(host)) hosts.push(host);
         await new Promise(r => chrome.storage.local.set({ neverSaveHosts: hosts }, r));
         return { ok: true };
     }
-    if (!c) return { ok: false, error: 'Abgelaufen – bitte erneut anmelden.' };
-    if (d.action === 'save') {
+    if (!c || !c.offer) return { ok: false, error: 'Abgelaufen – bitte erneut anmelden.' };
+    if (d.action === 'save' && c.offer.kind === 'save') {
         return createEntry({ title: c.host, username: c.user, password: c.pw, url: c.origin, notes: '', team_id: d.team_id || '', folder_id: d.folder_id || '' });
     }
-    if (d.action === 'update') return updatePassword(d.entryId, c.pw);
+    if (d.action === 'update' && c.offer.kind === 'update') return updatePassword(c.offer.entryId, c.pw);
     return { ok: false, error: 'Unbekannte Aktion.' };
 }
-chrome.tabs.onRemoved.addListener(tabId => pendingCaptures.delete(tabId));
+chrome.tabs.onRemoved.addListener(tabId => {
+    putCapture(tabId, null).catch(() => {});
+    armedTotps().then(all => { if (all[tabId]) { delete all[tabId]; return chrome.storage.session.set({ armedTotp: all }); } }).catch(() => {});
+});
 
 // ── Kontextmenü: Benutzername / Passwort / 2FA-Code in das Feld einfügen ──────
 // Die Untermenüs folgen dem aktiven Tab: je passendem Eintrag ein Zweig.
@@ -604,6 +745,7 @@ async function fillFromShortcut() {
     if (matches.length !== 1) { await openVault(); return; }
     const e = matches[0];
     const pw = await fetchPassword(e.id);
+    if (e.has_totp) await armTotp(tab.id, e.id);
     try {
         await chrome.tabs.sendMessage(tab.id, { type: 'VAULT_FILL', id: e.id, username: e.username || '', password: pw || '', has_totp: !!e.has_totp, urls: e.url || '' });
     } catch (err) { await openVault(); }
@@ -746,16 +888,18 @@ async function getLabel() {
 // ── Message Handler ──────────────────────────────────────────────────────────
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || msg.target === 'offscreen') return;
+    const page = fromWebPage(sender);
+    if (page && !PAGE_MESSAGES.has(msg.type)) { sendResponse({ ok: false, error: 'Nicht erlaubt.' }); return; }
     if (msg.type === 'GET_ENTRIES') {
         fetchEntries(msg.force).then(r => sendResponse({ entries: r.entries, locked: r.locked }));
         return true;
     }
     if (msg.type === 'GET_MATCHING_ENTRIES') {
         // Für Anfragen aus Seiten zählt die vom Browser gemeldete Adresse des Rahmens.
-        const pageUrl = fromWebPage(sender) && sender.url ? sender.url : msg.url;
+        const pageUrl = page ? (sender.url || '') : msg.url;
         fetchEntries().then(async r => {
             const matched = (r.entries || []).filter(e => VaultUrl.matches(e.url, pageUrl));
-            sendResponse({ entries: matched, locked: r.locked, known: r.locked ? await hostKnown(pageUrl) : null });
+            sendResponse({ entries: page ? matched.map(entryForPage) : matched, locked: r.locked, known: r.locked ? await hostKnown(pageUrl) : null });
         });
         return true;
     }
@@ -767,22 +911,32 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'GET_PASSWORD') {
         // Eine Webseite erhält nur Passwörter von Einträgen, die zu ihrer Adresse gehören.
         (async () => {
-            if (fromWebPage(sender) && !(await entryMatchesSender(msg.id, sender))) return null;
+            if (page && !(await entryMatchesSender(msg.id, sender))) return null;
             return fetchPassword(msg.id);
         })().then(password => sendResponse({ password }));
         return true;
     }
     if (msg.type === 'GET_TOTP') {
-        // Der Code für den zweiten Schritt darf der Hauptseite folgen (Weiterleitung
-        // zum Anmeldedienst); ein eingebetteter Rahmen bekommt ihn nur für eigene Einträge.
         (async () => {
-            if (fromWebPage(sender) && sender.frameId && !(await entryMatchesSender(msg.id, sender))) return null;
+            if (page && !(await totpAllowed(msg.id, sender))) return null;
             return fetchTotp(msg.id);
         })().then(result => sendResponse(result));
         return true;
     }
+    if (msg.type === 'ARM_TOTP') {
+        // Die Seite merkt nur eigene Einträge für ihren Tab vor; das Popup nennt den Tab.
+        (async () => {
+            if (page) { if (await entryMatchesSender(msg.id, sender)) await armTotp(sender.tab.id, msg.id, !!sender.frameId); }
+            else await armTotp(msg.tabId, msg.id);
+        })().then(() => sendResponse({ ok: true }));
+        return true;
+    }
+    if (msg.type === 'GET_ARMED_TOTP') { armedTotpCode(sender).then(sendResponse); return true; }
     if (msg.type === 'GET_LABEL') { getLabel().then(app_name => sendResponse({ app_name })); return true; }
-    if (msg.type === 'GET_FAVICON') { fetchFavicon(msg.id).then(dataUrl => sendResponse({ dataUrl })); return true; }
+    if (msg.type === 'GET_FAVICON') {
+        (async () => (page && !(await entryMatchesSender(msg.id, sender))) ? null : fetchFavicon(msg.id))().then(dataUrl => sendResponse({ dataUrl }));
+        return true;
+    }
     if (msg.type === 'GET_LOCK') {
         Promise.all([lockSettings(), isUnlocked()]).then(([s, unlocked]) => sendResponse({ required: lockRequired(s), unlocked }));
         return true;
@@ -803,12 +957,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'GET_FIELDS') { apiCall(`/api/vault/extension/entries/${msg.id}/fields`).then(sendResponse); return true; }
     if (msg.type === 'GET_HEALTH') { getHealth().then(sendResponse); return true; }
     if (msg.type === 'GET_ENTRY_PASSKEYS') { apiCall(`/api/vault/extension/entries/${msg.id}/passkeys`).then(sendResponse); return true; }
-    if (msg.type === 'PASSKEYS_FOR_RP') { apiCall('/api/vault/extension/passkeys?rp_id=' + encodeURIComponent(msg.rpId || '')).then(sendResponse); return true; }
-    if (msg.type === 'PASSKEY_CREATE') { passkeyCreate(msg).then(sendResponse); return true; }
-    if (msg.type === 'PASSKEY_ASSERT') {
-        apiCall(`/api/vault/extension/passkeys/${msg.id}/assert`, postOpts(formBody({ client_data_hash: msg.clientDataHash }))).then(sendResponse);
+    if (msg.type === 'PASSKEYS_FOR_RP' || msg.type === 'PASSKEY_CREATE') {
+        if (page && !rpAllowedFor(msg.rpId, sender)) { sendResponse({ ok: false, error: 'Nicht erlaubt.' }); return; }
+        if (msg.type === 'PASSKEY_CREATE') passkeyCreate(msg, sender).then(sendResponse);
+        else apiCall('/api/vault/extension/passkeys?rp_id=' + encodeURIComponent(msg.rpId || '')).then(sendResponse);
         return true;
     }
+    if (msg.type === 'PASSKEY_ASSERT') { passkeyAssert(msg, sender).then(sendResponse); return true; }
     if (msg.type === 'PASSKEY_DELETE') {
         apiCall(`/api/vault/extension/passkeys/${msg.id}/delete`, postOpts('')).then(r => { if (r.ok) { cachedEntries = null; cacheTime = 0; } sendResponse(r); });
         return true;
@@ -824,12 +979,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         chrome.windows.create({ url: chrome.runtime.getURL('unlock.html'), type: 'popup', width: 400, height: 360 }, () => { void chrome.runtime.lastError; sendResponse({ ok: true }); });
         return true;
     }
-    if (msg.type === 'SET_PENDING_CAPTURE') { setPendingCapture(sender.tab?.id, msg.data); sendResponse({ ok: true }); return true; }
-    if (msg.type === 'TAKE_PENDING_CAPTURE') { evaluateCapture(sender.tab?.id).then(r => sendResponse({ capture: r })); return true; }
-    if (msg.type === 'CAPTURE_DECISION') { decideCapture(sender.tab?.id, msg.decision).then(sendResponse); return true; }
+    if (msg.type === 'SET_PENDING_CAPTURE') { setPendingCapture(sender, msg.data).then(() => sendResponse({ ok: true })); return true; }
+    if (msg.type === 'TAKE_PENDING_CAPTURE') { evaluateCapture(sender).then(r => sendResponse({ capture: r })); return true; }
+    if (msg.type === 'CAPTURE_DECISION') { decideCapture(sender, msg.decision).then(sendResponse); return true; }
     if (msg.type === 'CLEAR_CACHE') {
         cachedEntries = null; cacheTime = 0; faviconCache.clear(); serverApiVersion = null; labelRequest = null;
-        chrome.storage.session.remove(['apiVersion', 'appName', 'knownHosts'], () => { void chrome.runtime.lastError; refreshTabUi(); });
+        chrome.storage.session.remove(['apiVersion', 'appName', 'knownHosts', 'armedTotp', 'pendingCaptures'], () => { void chrome.runtime.lastError; refreshTabUi(); });
         sendResponse({ ok: true });
         return true;
     }
@@ -840,7 +995,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 // Der manuelle API-Token entfaellt, und ein ausstehender Fuellauftrag liegt nicht
 // mehr im Speicher auf der Platte – Reste frueherer Versionen hier entfernen.
 chrome.runtime.onInstalled.addListener(() => {
-    chrome.storage.local.remove(['apiToken', '__pendingFill']);
+    chrome.storage.local.remove(['apiToken', '__pendingFill', '__armedTotp']);
 });
 
 // Cache alle 5 Minuten leeren; Zwischenablage-Clear nach Timeout.

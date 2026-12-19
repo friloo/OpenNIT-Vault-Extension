@@ -29,6 +29,7 @@ function stubs() {
         { id: 7, title: 'Microsoft 365 Benutzer', username: 'max@firma.de', url: 'https://login.microsoftonline.com', can_write: true },
     ];
     let cfg = {}; try { cfg = JSON.parse(sessionStorage.getItem('__cfg') || '{}'); } catch (e) { return; }
+    if (cfg.ghostFolder) entries[3].folder_id = 77;   // Ordner, den die Zielliste nicht kennt
     window.__log = [];
     window.__clip = [];
     window.__closed = 0;
@@ -50,11 +51,13 @@ function stubs() {
     };
     window.chrome = {
         runtime: { lastError: undefined, getURL: p => 'chrome-extension://x/' + p,
-            sendMessage(msg, cb) { window.__log.push(msg); const r = window.__stub[msg.type]; if (cb) setTimeout(() => cb(typeof r === 'function' ? r(msg) : r), 0); },
+            sendMessage(msg, cb) { window.__log.push(msg); const r = window.__stub[msg.type]; if (cb) setTimeout(() => cb(typeof r === 'function' ? r(msg) : r), cfg.slow && msg.type === 'GET_ENTRIES' ? 700 : 0); },
             openOptionsPage() { window.__log.push({ type: '__OPTIONS' }); } },
-        storage: { local: { get(k, cb) { cb(cfg.noServer ? {} : { serverUrl: 'https://vault.firma.de' }); }, set(o, cb) { window.__log.push({ type: '__SET', o }); cb && cb(); } } },
+        storage: { local: { get(k, cb) { cb(cfg.noServer ? {} : { serverUrl: 'https://vault.firma.de' }); }, set(o, cb) { window.__log.push({ type: '__SET', o }); cb && cb(); },
+                            remove(k, cb) { window.__log.push({ type: '__REMOVE', area: 'local', k }); cb && cb(); } },
+                   session: { remove(k, cb) { window.__log.push({ type: '__REMOVE', area: 'session', k }); cb && cb(); } } },
         tabs: { query(q, cb) { cb([{ id: 1, url: cfg.tabUrl || 'https://login.microsoftonline.com/' }]); },
-            sendMessage(id, m, cb) { window.__log.push(Object.assign({ __tab: id }, m)); cb && cb(); },
+            sendMessage(id, m, cb) { window.__log.push(Object.assign({ __tab: id }, m)); cb && cb(cfg.nofield ? { ok: true, filled: false } : { ok: true, filled: true }); },
             create(o, cb) { window.__log.push({ type: '__TAB', url: o.url }); cb && cb(); } },
     };
 }
@@ -98,6 +101,9 @@ function stubs() {
         await page.click('.group.match .entry >> nth=0'); await page.waitForTimeout(500);
         const fills = await log('VAULT_FILL');
         ok(T('Klick füllt direkt aus'), fills.length === 1 && fills[0].username === 'admin@firma.de' && fills[0].password === 'geheim' && fills[0].has_totp === true && fills[0].urls === 'https://login.microsoftonline.com', fills);
+        const order = await page.evaluate(() => window.__log.map(m => m.type).filter(t => t === 'ARM_TOTP' || t === 'VAULT_FILL'));
+        const arm = (await log('ARM_TOTP'))[0];
+        ok(T('2FA-Eintrag wird vor dem Ausfüllen für den Tab vorgemerkt'), order.join() === 'ARM_TOTP,VAULT_FILL' && !!arm && arm.id === '1' && arm.tabId === 1, { order, arm });
         ok(T('Popup schließt nach dem Ausfüllen'), await page.evaluate(() => window.__closed === 1));
         ok(T('Kein Eintrag geöffnet'), !(await vis('#detailPanel')));
         // Pfeil öffnet Details
@@ -221,6 +227,75 @@ function stubs() {
         await open({ locked: true }, '?window=1');
         await page.fill('#lockPin', '1234'); await page.click('#lockSubmit'); await page.waitForTimeout(150);
         ok(T('Fenster schließt nach dem Entsperren'), await page.evaluate(() => window.__closed === 1));
+
+        // 13 Passwort nicht abrufbar: nichts wird leer ausgefüllt
+        const stub = o => page.evaluate(o => Object.assign(window.__stub, o), o);
+        const toast = () => page.evaluate(() => document.getElementById('toastText').textContent);
+        await open({ match: true });
+        await stub({ GET_PASSWORD: { password: null }, GET_LOCK: { required: true, unlocked: false } });
+        await page.click('.group.match .entry >> nth=0'); await page.waitForTimeout(300);
+        ok(T('Gesperrt beim Ausfüllen: PIN statt leerem Passwort'), (await log('VAULT_FILL')).length === 0 && (await vis('#lockScreen')) && await page.evaluate(() => window.__closed === 0));
+        await open({ match: true });
+        await stub({ GET_PASSWORD: { password: null } });
+        await page.click('.group.match .entry >> nth=0 >> .entry-more'); await page.waitForTimeout(250);
+        await page.click('#btnRevealPass'); await page.waitForTimeout(200);
+        ok(T('Passwort nicht abrufbar: Hinweis statt „(leer)"'), (await page.evaluate(() => document.getElementById('detailPass').textContent)) !== '(leer)' && /nicht geladen/.test(await toast()), await toast());
+        await page.click('#btnDetailFill'); await page.waitForTimeout(300);
+        ok(T('Passwort nicht abrufbar: kein Ausfüllen'), (await log('VAULT_FILL')).length === 0 && await page.evaluate(() => window.__closed === 0));
+        await stub({ GET_PASSWORD: { password: 'geheim' } });
+        await page.click('#btnDetailFill'); await page.waitForTimeout(300);
+        ok(T('Danach klappt das Ausfüllen wieder'), (await log('VAULT_FILL')).length === 1 && (await log('VAULT_FILL'))[0].password === 'geheim');
+
+        // 14 Seite ohne Anmeldefeld
+        await open({ match: true, nofield: true });
+        await page.click('.group.match .entry >> nth=0'); await page.waitForTimeout(500);
+        ok(T('Kein Anmeldefeld: Hinweis, Popup bleibt offen'), /Kein Anmeldefeld/.test(await toast()) && await page.evaluate(() => window.__closed === 0), await toast());
+
+        // 15 Speichern bei gesperrtem Tresor: Eingaben bleiben erhalten
+        await open({});
+        await page.click('#btnNew'); await page.waitForTimeout(200);
+        await page.click('#btnGenPw');
+        await page.keyboard.press('Escape'); await page.waitForTimeout(80);
+        ok(T('Erzeugtes Passwort zählt als Eingabe'), await vis('#newEntryPanel'));
+        await page.fill('#neTitle', 'Neues Portal');
+        const genPw = await page.inputValue('#nePassword');
+        await stub({ CREATE_ENTRY: { ok: false, locked: true } });
+        await page.click('#btnSaveNew'); await page.waitForTimeout(200);
+        ok(T('Speichern gesperrt: PIN-Schirm'), await vis('#lockScreen'));
+        await stub({ CREATE_ENTRY: { ok: true, id: 99 } });
+        await page.fill('#lockPin', '1234'); await page.keyboard.press('Enter'); await page.keyboard.press('Enter'); await page.waitForTimeout(250);
+        ok(T('Nach der PIN: Formular mit Eingaben zurück'), (await vis('#newEntryPanel')) && (await page.inputValue('#neTitle')) === 'Neues Portal' && genPw.length === 20 && (await page.inputValue('#nePassword')) === genPw);
+        ok(T('PIN nur einmal gesendet'), (await log('DO_UNLOCK')).length === 1);
+        await page.click('#btnSaveNew'); await page.waitForTimeout(250);
+        const created = await log('CREATE_ENTRY');
+        ok(T('Zweites Speichern legt den Eintrag an'), created.length === 2 && created[1].entry.password === genPw && await vis('#listWrap'));
+
+        // 16 Bearbeiten ohne Änderung sendet weder Ordner noch Zusatzfelder
+        await open({ ghostFolder: true });
+        await page.fill('#search', 'DATEV'); await page.waitForTimeout(150);
+        await page.click('#eList .entry >> nth=0'); await page.waitForTimeout(200);
+        await page.click('#btnDetailEdit'); await page.waitForTimeout(250);
+        await page.click('#btnSaveNew'); await page.waitForTimeout(200);
+        const keptFolder = (await log('UPDATE_ENTRY'))[0];
+        ok(T('Unbekannter Ordner bleibt beim Speichern erhalten'), !!keptFolder && keptFolder.id === '4' && !('folder_id' in keptFolder.entry), keptFolder);
+        await open({ match: true });
+        await page.click('.group.match .entry >> nth=0 >> .entry-more'); await page.waitForTimeout(250);
+        await page.click('#btnDetailEdit'); await page.waitForTimeout(250);
+        await page.click('#btnLoadEditFields'); await page.waitForTimeout(150);
+        await page.click('#btnSaveNew'); await page.waitForTimeout(200);
+        const keptFields = (await log('UPDATE_ENTRY'))[0];
+        ok(T('Nur angesehene Zusatzfelder werden nicht gesendet'), !!keptFields && !('fields' in keptFields.entry) && !('expires_at' in keptFields.entry), keptFields);
+
+        // 17 Suche, die während des Ladens getippt wurde
+        await open({ slow: true });
+        await page.fill('#search', 'Hetzner'); await page.waitForTimeout(900);
+        ok(T('Während des Ladens getippte Suche gilt'), await page.evaluate(() => { const r = [...document.querySelectorAll('#eList .entry')]; return r.length === 1 && /Hetzner/.test(r[0].textContent); }));
+
+        // 18 Andere Serveradresse verwirft die alte Anmeldung
+        await open({ status: { ok: false, reason: 'not_configured' } });
+        await page.fill('#setupUrl', 'https://anderer.firma.de'); await page.click('#btnSetupLogin'); await page.waitForTimeout(150);
+        const removed = await log('__REMOVE');
+        ok(T('Neue Adresse: alte Anmeldung verworfen'), removed.some(r => r.area === 'local' && r.k.includes('apiRefreshToken')) && removed.some(r => r.area === 'session' && r.k.includes('accessToken')) && (await log('__SET'))[0].o.serverUrl === 'https://anderer.firma.de', removed);
 
         ok(T('keine Seitenfehler'), errs.length === 0, errs);
         await ctx.close();

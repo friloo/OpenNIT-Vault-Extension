@@ -127,4 +127,26 @@ async function contentWorld(ctx, target) {
     };
 }
 
-module.exports = { chromium, chromiumPath, EXT_DIR, sleep, until, checks, launchExtension, contentWorld };
+/**
+ * Beendet den Hintergrund-Worker, wie es der Browser nach 30 Sekunden Ruhe tut.
+ * Er startet mit der nächsten Nachricht neu – ohne seine Variablen.
+ *
+ * @param b        Ergebnis von launchExtension()
+ * @param extPage  eine geöffnete Seite der Erweiterung
+ * @return {Promise<boolean>} true, wenn der Worker danach nicht mehr läuft
+ */
+async function stopWorker(b, extPage) {
+    const s = await b.ctx.newCDPSession(extPage);
+    await s.send('ServiceWorker.enable');
+    await s.send('ServiceWorker.stopAllWorkers');
+    await s.detach();
+    const bcdp = await b.browser.newBrowserCDPSession();
+    const gone = await until(async () => {
+        const { targetInfos } = await bcdp.send('Target.getTargets');
+        return !targetInfos.some(x => x.type === 'service_worker' && x.url === b.EXT + 'background.js');
+    }, 5000, 100);
+    await bcdp.detach();
+    return !!gone;
+}
+
+module.exports = { chromium, chromiumPath, EXT_DIR, sleep, until, checks, launchExtension, contentWorld, stopWorker };

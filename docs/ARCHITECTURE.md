@@ -45,7 +45,8 @@ Die Erweiterung ist ein **Manifest-V3-Client** ohne eigenen Server. Sie besteht 
 | `GET_LABEL` | content → bg | Name der Instanz für den Kopf der Vorschlagsliste, aus dem Sitzungsspeicher; höchstens eine Serveranfrage je Lebensdauer des Workers |
 | `GET_LOCK` / `DO_UNLOCK` / `LOCK_NOW` | popup → bg | PIN-Sperre abfragen/entsperren/sperren |
 | `GET_ENTRIES` / `GET_MATCHING_ENTRIES` | popup/content → bg | Einträge (alle / passend zur URL). Für Anfragen aus Seiten zählt die vom Browser gemeldete Adresse des Rahmens (`sender.url`). Gesperrt enthält die Antwort `known`: gibt es für die Adresse einen Eintrag (`true`/`false`, `null` ohne Wissen aus dieser Sitzung) |
-| `GET_PASSWORD` / `GET_TOTP` | popup/content → bg | Secret **on demand**. Eine Seite erhält ein Passwort nur, wenn der Eintrag zu ihrer Adresse gehört; ein eingebetteter Rahmen auch den 2FA-Code nur dann |
+| `GET_PASSWORD` / `GET_TOTP` | popup/content → bg | Secret **on demand**. Eine Seite erhält ein Passwort nur, wenn der Eintrag zu ihrer Adresse gehört. Den 2FA-Code bekommt sie außerdem, wenn der Eintrag für ihren Tab vorgemerkt ist; ein eingebetteter Rahmen nur für eigene Einträge |
+| `ARM_TOTP` / `GET_ARMED_TOTP` | popup/content → bg | Eintrag mit 2FA nach dem Ausfüllen für den Tab vormerken (`armedTotp` im Sitzungsspeicher, 5 Min) bzw. den Code für ein 2FA-Feld abholen, das erst im nächsten Schritt erscheint. Eine Seite merkt nur eigene Einträge für ihren eigenen Tab vor; aus einem Rahmen vorgemerkt, bekommt die umgebende Seite den Code nicht |
 | `CREATE_ENTRY` / `UPDATE_ENTRY` / `DELETE_ENTRY` | popup → bg | Eintrag anlegen / ändern / löschen (in den Papierkorb) |
 | `RESTORE_ENTRY` | popup → bg | Eben gelöschten Eintrag zurückholen („Rückgängig", Server ≥ 4) |
 | `OPEN_POPUP` | content → bg | Popup öffnen (Klick auf „Tresor gesperrt" in der Vorschlagsliste); lässt der Browser das nicht zu, öffnet sich `popup.html?window=1` als Fenster |
@@ -57,8 +58,8 @@ Die Erweiterung ist ein **Manifest-V3-Client** ohne eigenen Server. Sie besteht 
 | `CLIP_WRITE` | content → bg | In die Zwischenablage schreiben, wenn die Seite selbst keinen Zugriff bekommt |
 | `GET_API_VERSION` / `GET_TARGETS` / `GET_HEALTH` | popup/content → bg | Serverstand; Ziele (Ordner/Teams); Passwort-Gesundheit (5 Min gecacht) |
 | `GET_FIELDS` / `GET_ENTRY_PASSKEYS` | popup → bg | Zusatzfelder bzw. Passkeys eines Eintrags **on demand** |
-| `PASSKEYS_FOR_RP` / `PASSKEY_CREATE` / `PASSKEY_ASSERT` / `PASSKEY_DELETE` | bridge/popup → bg | Passkeys je Relying Party; anlegen; Anmeldung signieren lassen (nur `clientDataHash` geht zum Server); löschen |
-| `SET_PENDING_CAPTURE` / `TAKE_PENDING_CAPTURE` / `CAPTURE_DECISION` | content → bg | Beim Anmelden erfasste Zugangsdaten hinterlegen (nur im Speicher, je Tab, 90 s), bewerten lassen (speichern/aktualisieren/nichts), Entscheidung ausführen |
+| `PASSKEYS_FOR_RP` / `PASSKEY_CREATE` / `PASSKEY_ASSERT` / `PASSKEY_DELETE` | bridge/popup → bg | Passkeys je Relying Party; anlegen; Anmeldung signieren lassen; löschen. Die Seite liefert nur die Challenge: Die Client-Daten samt Herkunft baut der Worker aus `sender.url`, nur ihr Hash geht zum Server. Relying Party und Passkey müssen zur Adresse der Seite gehören |
+| `SET_PENDING_CAPTURE` / `TAKE_PENDING_CAPTURE` / `CAPTURE_DECISION` | content → bg | Beim Anmelden erfasste Zugangsdaten hinterlegen (`pendingCaptures` im Sitzungsspeicher, je Tab, 90 s – übersteht das Beenden des Workers), bewerten lassen (speichern/aktualisieren/nichts), Entscheidung ausführen. Host und Adresse stammen aus `sender.url`; ausgeführt wird nur das Angebot, das der Worker selbst gemacht hat |
 | `TOGGLE_FAVORITE` | popup → bg | Favorit umschalten (Server ≥ 3) |
 | `DEVICE_KEYS` / `DEVICE_KEY_BEGIN` / `DEVICE_KEY_COMPLETE` / `DEVICE_KEY_DELETE` | options → bg | Geräteschlüssel (WebAuthn) auflisten, registrieren (Challenge → `navigator.credentials.create` in der Optionsseite → Attestierung zum Server), entfernen |
 | `OPEN_UNLOCK_WINDOW` / `UNLOCK_DEVICE_BEGIN` / `UNLOCK_DEVICE` | popup/unlock → bg | Entsperr-Fenster (`unlock.html`) öffnen; Challenge holen; Signatur des Geräts zum Server, der das Entsperr-Fenster setzt |
@@ -152,6 +153,20 @@ Shadow-DOM**. Skripte der Seite sehen weder Titel noch Benutzernamen oder Codes 
   kann die Liste mit eigenen Elementen überdecken. Ausgefüllt wird in jedem Fall nur ein Eintrag, der zur
   Adresse der Seite gehört.
 
+### Anfragen aus Webseiten
+
+Inhaltsskripte laufen im Prozess der Webseite. Der Worker behandelt ihre Nachrichten deshalb nicht als
+vertrauenswürdig: `sender.url` und `sender.frameId` setzt der Browser, alles Übrige könnte gefälscht sein.
+
+- Aus Webseiten gilt eine feste Liste erlaubter Nachrichten (`PAGE_MESSAGES` in `background.js`). Ganze
+  Liste, Zusatzfelder, Anlegen, Ändern, Löschen, Geräteschlüssel und Statusabfrage sind Popup,
+  Einstellungen und Entsperr-Fenster vorbehalten.
+- Vorschläge richten sich nach `sender.url`, nicht nach einer genannten Adresse. Die Seite erhält je Eintrag
+  nur Titel, Benutzername, Adresse und die Kennzeichen für die Anzeige (`entryForPage`).
+- Passwort, 2FA-Code, Favicon, Passkey und Speichern-Hinweis werden jeweils gegen die Adresse des Absenders
+  geprüft. Passkeys und der Speichern-Hinweis gibt es nur in der Hauptseite.
+- `tests/extension.test.js` stellt solche Anfragen aus der Welt der Inhaltsskripte nach.
+
 ### Eingebettete Rahmen
 
 `content.js` läuft in jedem Rahmen, `passkey-bridge.js` nur in der Hauptseite. Ein Rahmen arbeitet
@@ -178,7 +193,7 @@ npm test
 | Datei | Prüft |
 |-------|-------|
 | `tests/popup.test.js` | Popup mit nachgestellten `chrome.*`-Schnittstellen, hell und dunkel: Liste, Ein-Klick-Ausfüllen, Formular, Löschen mit Rückgängig, ältere Serverstände, Ersteinrichtung, fehlende Verbindung. Mit `SHOTS_DIR=<Ordner>` entstehen Bildschirmfotos. |
-| `tests/extension.test.js` | Die entpackte Erweiterung in Chromium gegen einen nachgestellten OpenNIT-Server: Schutz der Vorschlagsliste, Rahmen, Sperrhinweis, Zähler, Einstellungen. |
+| `tests/extension.test.js` | Die entpackte Erweiterung in Chromium gegen einen nachgestellten OpenNIT-Server: Schutz der Vorschlagsliste, Prüfung der Absender im Worker, 2FA-Code je Tab, Passkey-Anmeldung, Speichern-Hinweis (auch nach beendetem Worker), Rahmen, Sperrhinweis, Zähler, Einstellungen. |
 | `tests/run.js` | Syntax aller Skripte, Manifest, dann beide Tests (`npm test`). |
 
 `.github/workflows/tests.yml` führt `npm test` bei jedem Pull Request und auf `main` aus. `CHROMIUM_PATH`
@@ -189,6 +204,10 @@ gibt bei Bedarf ein anderes Chromium vor.
 - **Kein Remote-Code** – alle Skripte im Paket (MV3-CSP-konform, keine Inline-Skripte).
 - **Secrets on demand** – Passwörter/TOTP erst bei Nutzung, nie in der Liste.
 - **Kein persistentes Secret** – nur URL, Sitzungstoken, Einstellungen in `chrome.storage`. Das Passwort
-  für einen mehrstufigen Login liegt ausschließlich im Speicher des Service Workers (je Tab, 30 s),
-  nie in `chrome.storage`, das auf die Festplatte geschrieben würde.
+  für einen mehrstufigen Login liegt ausschließlich im Speicher des Service Workers (je Tab, 30 s).
+  Beim Anmelden erfasste Zugangsdaten warten bis zur Entscheidung höchstens 90 s in
+  `chrome.storage.session`: nur Arbeitsspeicher, für Webseiten nicht lesbar. Nichts davon erreicht
+  `chrome.storage.local`, das auf die Festplatte geschrieben würde.
+- **Anmeldung je Server** – die Sitzungstoken gelten für die Adresse, an der sie ausgestellt wurden. Eine
+  andere Adresse verwirft sie.
 - **Server-seitige Krypto** – Ver-/Entschlüsselung im OpenNIT-Server, nicht im Browser.

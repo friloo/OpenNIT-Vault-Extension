@@ -37,6 +37,7 @@ function stub() {
     window.__stub = {
         CHECK_STATUS: { ok: true, user: 'Max Mustermann', app_name: 'IT-Doku', api_version: 3, device_keys: 1, pin_enabled: true },
         GET_LOCK: { required: true, unlocked: true },
+        GET_API_VERSION: { apiVersion: 3 }, GET_LABEL: { app_name: 'IT-Doku' },
         GET_ENTRIES: { entries, locked: false },
         // Auf der Beispielseite passen zwei Einträge; im Popup (file:) keiner, damit Favoriten erscheinen.
         GET_MATCHING_ENTRIES: { entries: location.protocol === 'file:' ? [] : [
