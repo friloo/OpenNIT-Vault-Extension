@@ -1,6 +1,6 @@
 # Chrome Web Store – Eintrag
 
-Vorlagen für den Store-Eintrag. Vor Veröffentlichung Kontaktadresse/Datenschutz-URL ergänzen.
+Vorlagen für den Store-Eintrag. Vor Veröffentlichung die Kontaktadresse im Developer-Konto prüfen.
 
 ---
 
@@ -111,11 +111,11 @@ Alle Bilder erzeugt `node tools/make_store_images.js` aus der echten Erweiterung
   Autofill (verlassen den Browser nicht).
 - Nicht verkauft/weitergegeben. Nicht für Werbung/Bonität genutzt.
 - Verschlüsselte Übertragung (HTTPS).
-- **Datenschutzerklärung-URL:** _(vor Veröffentlichung eintragen — z. B. Rohlink zu PRIVACY.md)_
+- **Datenschutzerklärung-URL:** <https://github.com/friloo/OpenNIT-Vault-Extension/blob/main/PRIVACY.md>
 
 ## Pflichtangaben vor Einreichung
 
-- [ ] Datenschutzerklärung-URL hinterlegt
+- [ ] Datenschutzerklärung-URL im Dashboard eingetragen (siehe oben)
 - [ ] Kontakt-E-Mail im Developer-Konto verifiziert
 - [ ] Berechtigungen begründet (siehe `../docs/PERMISSIONS.md`)
 - [ ] Single-Purpose-Beschreibung angegeben
