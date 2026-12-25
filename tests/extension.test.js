@@ -585,6 +585,36 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     ok('Einstellungen: Entfernen widerruft die Anmeldung und macht A aktiv', await until(async () => { const s = await send({ type: 'INSTANCES' }); return s.list.length === 1 && s.active === a.id && calls.filter(c => c.p === '/oauth/revoke').length === revBefore + 1 && new URLSearchParams(calls.filter(c => c.p === '/oauth/revoke').pop().body).get('token') === tokenB; }), await send({ type: 'INSTANCES' }));
     ok('Instanz hinzufügen: Feld wird frei, Abbrechen stellt die Adresse wieder her', await (async () => { await ext.click('#btnAddInstance'); const empty = (await ext.inputValue('#serverUrl')) === '' && await ext.isVisible('#btnCancelAdd'); await ext.click('#btnCancelAdd'); return empty && await until(async () => (await ext.inputValue('#serverUrl')) === api); })());
 
+    // Wechseln und Entfernen, während andere Stellen die Liste lesen: Die Adresse oben und die
+    // aktive Instanz ändern sich in einem Schritt. Sonst hielte ein Leser dazwischen die alte
+    // Adresse für eine neue Instanz und legte sie wieder an.
+    const race = await ext.evaluate(async ([urlA, urlB, idA]) => {
+        const send = m => new Promise(r => chrome.runtime.sendMessage(m, r));
+        const bad = [];
+        for (let i = 0; i < 24; i++) {
+            const b = await send({ type: 'INSTANCE_LOGIN', serverUrl: urlB, tokens: { access_token: 'accR' + i, refresh_token: 'refR' + i, expires_in: 600, refresh_expires_in: 86400 } });
+            let stop = false;
+            const readers = [0, 1, 2, 3].map(async () => { while (!stop) await send({ type: 'INSTANCES' }); });
+            await new Promise(r => setTimeout(r, 4 + (i % 7)));
+            if (i % 2) await send({ type: 'INSTANCE_REMOVE', id: b.id });
+            else { await send({ type: 'INSTANCE_SWITCH', id: idA }); await send({ type: 'INSTANCE_REMOVE', id: b.id }); }
+            stop = true; await Promise.all(readers);
+            const st = await send({ type: 'INSTANCES' });
+            const top = await chrome.storage.local.get(['serverUrl']);
+            if (st.list.length !== 1 || st.active !== idA || top.serverUrl !== urlA) bad.push({ i, list: st.list.map(x => x.serverUrl), active: st.active, top: top.serverUrl });
+            for (const x of st.list) if (x.id !== idA) await send({ type: 'INSTANCE_REMOVE', id: x.id });
+            if (st.active !== idA) await send({ type: 'INSTANCE_SWITCH', id: idA });
+        }
+        return bad;
+    }, [api, apiB, a.id]);
+    ok('Wechseln und Entfernen unter gleichzeitigem Lesen: keine Instanz taucht wieder auf', race.length === 0, race);
+    // Nach den Wechseln ist die Sitzung leer; der nächste Aufruf holt einen neuen Zugangstoken.
+    const st11 = await send({ type: 'CHECK_STATUS' });
+    const pair = await ext.evaluate(() => chrome.storage.session.get(['accessToken', 'accessFor']));
+    ok('Zugangstoken ist an die Adresse gebunden, für die er gilt', st11.ok === true && !!pair.accessToken && pair.accessFor === api, { st11, pair: { has: !!pair.accessToken, accessFor: pair.accessFor } });
+    await ext.reload();
+    await ext.waitForSelector('#instanceList .device-row');
+
     // ── 12. Sprache ──
     await ext.selectOption('#lang', 'en');
     ok('Sprache wird gespeichert', await until(() => ext.evaluate(() => chrome.storage.local.get(['lang']).then(c => c.lang === 'en'))));

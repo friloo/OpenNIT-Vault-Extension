@@ -12,7 +12,7 @@ import { t } from '../lib/i18n.js';
 
 const TOP = ['serverUrl', 'apiRefreshToken', 'apiRefreshExpiresAt'];
 /** Schlüssel im Sitzungsspeicher, die zu einer Instanz gehören. */
-export const SESSION_KEYS = ['accessToken', 'accessExpiresAt', 'unlock', 'apiVersion', 'appName', 'knownHosts', 'armedTotp', 'pendingCaptures', 'inpageViews'];
+export const SESSION_KEYS = ['accessToken', 'accessExpiresAt', 'accessFor', 'unlock', 'apiVersion', 'appName', 'knownHosts', 'armedTotp', 'pendingCaptures', 'inpageViews'];
 
 function newId() {
     const a = new Uint8Array(8);
@@ -21,12 +21,29 @@ function newId() {
 }
 export function cleanUrl(raw) { return String(raw || '').trim().replace(/\/+$/, ''); }
 
+// Alles, was die Liste liest und danach schreibt, läuft nacheinander. Sonst schreibt
+// eine Stelle einen Stand zurück, den eine andere inzwischen geändert hat.
+let queue = Promise.resolve();
+/**
+ * @template T
+ * @param {() => Promise<T>} fn
+ * @return {Promise<T>}
+ */
+function serial(fn) {
+    const p = queue.then(fn, fn);
+    queue = p.then(() => {}, () => {});
+    return p;
+}
+
 /**
  * Liste und aktive Instanz. Die Werte der aktiven Instanz kommen von den
  * Schlüsseln oben und werden in die Liste gespiegelt.
  * @return {Promise<{list: any[], active: any}>}
  */
-export async function loadInstances() {
+export function loadInstances() { return serial(load); }
+
+/** Wie loadInstances, für Stellen, die schon in der Reihe stehen. */
+async function load() {
     const c = await local.get(['instances', 'activeInstance'].concat(TOP));
     const list = Array.isArray(c.instances) ? c.instances.map(i => Object.assign({}, i)) : [];
     let active = list.find(i => i.id === c.activeInstance) || null;
@@ -67,11 +84,27 @@ async function resetSession() {
     emit('reset');
 }
 
-async function setTop(inst) {
-    if (!inst) { await local.remove(TOP); return; }
-    await local.set({ serverUrl: inst.serverUrl });
-    if (inst.refreshToken) await local.set({ apiRefreshToken: inst.refreshToken, apiRefreshExpiresAt: inst.refreshExpiresAt || 0 });
-    else await local.remove(['apiRefreshToken', 'apiRefreshExpiresAt']);
+/**
+ * Legt Liste, aktive Instanz und deren Adresse und Schlüssel in EINEM Schritt ab.
+ * In mehreren Schritten gäbe es einen Moment, in dem die Adresse oben noch zur alten
+ * Instanz gehört – wer dann liest, hielte sie für eine neue Instanz und legte sie an.
+ * @param {any[]} list
+ * @param {any} inst   die künftig aktive Instanz, oder null
+ * @param {object} [extra]  weitere Schlüssel für denselben Schritt
+ */
+async function commit(list, inst, extra) {
+    await local.set(Object.assign({
+        instances: list,
+        activeInstance: inst ? inst.id : '',
+        serverUrl: inst ? inst.serverUrl : '',
+        apiRefreshToken: (inst && inst.refreshToken) || '',
+        apiRefreshExpiresAt: (inst && inst.refreshToken && inst.refreshExpiresAt) || 0,
+    }, extra || {}));
+    // Leere Werte gelten überall wie fehlende; aufgeräumt wird trotzdem.
+    const empty = [];
+    if (!inst) empty.push('serverUrl');
+    if (!inst || !inst.refreshToken) empty.push('apiRefreshToken', 'apiRefreshExpiresAt');
+    if (empty.length) await local.remove(empty);
 }
 
 /**
@@ -80,15 +113,20 @@ async function setTop(inst) {
  * @param {() => Promise<void>} [beforeLeave]  läuft noch gegen die alte Instanz (dort sperren)
  */
 export async function switchInstance(id, beforeLeave) {
-    const { list, active } = await loadInstances();
-    const target = list.find(i => i.id === id);
-    if (!target) return { ok: false, error: t('Instanz nicht gefunden.') };
-    if (active && active.id === id) return { ok: true };
+    const before = await loadInstances();
+    if (!before.list.some(i => i.id === id)) return { ok: false, error: t('Instanz nicht gefunden.') };
+    if (before.active && before.active.id === id) return { ok: true };
+    // Der Aufruf beim Server läuft außerhalb der Reihe; danach wird neu gelesen.
     if (beforeLeave) { try { await beforeLeave(); } catch (e) { /* die alte Instanz ist nicht erreichbar */ } }
-    await local.set({ instances: list, activeInstance: id });
-    await setTop(target);
-    await resetSession();
-    return { ok: true };
+    return serial(async () => {
+        const { list, active } = await load();
+        const target = list.find(i => i.id === id);
+        if (!target) return { ok: false, error: t('Instanz nicht gefunden.') };
+        if (active && active.id === id) return { ok: true };
+        await commit(list, target);
+        await resetSession();
+        return { ok: true };
+    });
 }
 
 /**
@@ -98,37 +136,39 @@ export async function switchInstance(id, beforeLeave) {
  * @param {string} rawUrl
  * @param {{replace?: boolean}} [opts]
  */
-export async function setInstanceUrl(rawUrl, opts) {
+export function setInstanceUrl(rawUrl, opts) {
     const url = cleanUrl(rawUrl);
-    if (!url) return { ok: false, error: t('Adresse fehlt.') };
-    const { list, active } = await loadInstances();
-    if (active && active.serverUrl === url) return { ok: true, changed: false, id: active.id };
-    let target = list.find(i => i.serverUrl === url) || null;
-    if (!target && opts && opts.replace && active) {
-        target = active;
-        target.serverUrl = url; target.name = ''; target.refreshToken = ''; target.refreshExpiresAt = 0;
-    }
-    if (!target) { target = { id: newId(), serverUrl: url, name: '' }; list.push(target); }
-    await local.set({ instances: list, activeInstance: target.id });
-    await setTop(target);
-    await resetSession();
-    return { ok: true, changed: true, id: target.id };
+    if (!url) return Promise.resolve({ ok: false, error: t('Adresse fehlt.') });
+    return serial(async () => {
+        const { list, active } = await load();
+        if (active && active.serverUrl === url) return { ok: true, changed: false, id: active.id };
+        let target = list.find(i => i.serverUrl === url) || null;
+        if (!target && opts && opts.replace && active) {
+            target = active;
+            target.serverUrl = url; target.name = ''; target.refreshToken = ''; target.refreshExpiresAt = 0;
+        }
+        if (!target) { target = { id: newId(), serverUrl: url, name: '' }; list.push(target); }
+        await commit(list, target);
+        await resetSession();
+        return { ok: true, changed: true, id: target.id };
+    });
 }
 
 /** Legt die Schlüssel einer frischen Anmeldung ab und macht ihre Instanz aktiv. */
-export async function storeLogin(rawUrl, tok) {
+export function storeLogin(rawUrl, tok) {
     const url = cleanUrl(rawUrl);
-    if (!url || !tok || !tok.refresh_token || !tok.access_token) return { ok: false, error: t('Anmeldung unvollständig.') };
-    const { list } = await loadInstances();
-    let target = list.find(i => i.serverUrl === url);
-    if (!target) { target = { id: newId(), serverUrl: url, name: '' }; list.push(target); }
-    target.refreshToken = tok.refresh_token;
-    target.refreshExpiresAt = Date.now() + (tok.refresh_expires_in || 0) * 1000;
-    await local.set({ instances: list, activeInstance: target.id });
-    await setTop(target);
-    await resetSession();
-    await session.set({ accessToken: tok.access_token, accessExpiresAt: Date.now() + (tok.expires_in || 0) * 1000 });
-    return { ok: true, id: target.id };
+    if (!url || !tok || !tok.refresh_token || !tok.access_token) return Promise.resolve({ ok: false, error: t('Anmeldung unvollständig.') });
+    return serial(async () => {
+        const { list } = await load();
+        let target = list.find(i => i.serverUrl === url);
+        if (!target) { target = { id: newId(), serverUrl: url, name: '' }; list.push(target); }
+        target.refreshToken = tok.refresh_token;
+        target.refreshExpiresAt = Date.now() + (tok.refresh_expires_in || 0) * 1000;
+        await commit(list, target);
+        await resetSession();
+        await session.set({ accessToken: tok.access_token, accessExpiresAt: Date.now() + (tok.expires_in || 0) * 1000, accessFor: url });
+        return { ok: true, id: target.id };
+    });
 }
 
 async function revoke(inst) {
@@ -143,62 +183,100 @@ async function revoke(inst) {
 
 /** Meldet eine Instanz ab: Schlüssel beim Server widerrufen und hier verwerfen. */
 export async function logoutInstance(id) {
-    const { list, active } = await loadInstances();
-    const inst = list.find(i => i.id === (id || (active && active.id)));
-    if (!inst) return { ok: true };
-    await revoke(inst);
-    inst.refreshToken = ''; inst.refreshExpiresAt = 0;
-    await local.set({ instances: list });
-    if (active && active.id === inst.id) {
-        await local.remove(['apiRefreshToken', 'apiRefreshExpiresAt']);
-        await resetSession();
-    }
-    return { ok: true };
+    const before = await loadInstances();
+    const which = id || (before.active && before.active.id);
+    const known = before.list.find(i => i.id === which);
+    if (!known) return { ok: true };
+    await revoke(known);    // außerhalb der Reihe; danach wird neu gelesen
+    return serial(async () => {
+        const { list, active } = await load();
+        const inst = list.find(i => i.id === which);
+        if (!inst) return { ok: true };
+        inst.refreshToken = ''; inst.refreshExpiresAt = 0;
+        if (active && active.id === inst.id) {
+            await commit(list, inst);
+            await resetSession();
+        } else {
+            await local.set({ instances: list });
+        }
+        return { ok: true };
+    });
 }
 
 /** Entfernt eine Instanz samt Anmeldung und ihren Einstellungen je Eintrag. */
 export async function removeInstance(id) {
-    const { list, active } = await loadInstances();
-    const inst = list.find(i => i.id === id);
-    if (!inst) return { ok: true };
-    await revoke(inst);
-    const rest = list.filter(i => i.id !== id);
-    const c = await local.get(['matchModes']);
-    const modes = (c.matchModes && typeof c.matchModes === 'object') ? c.matchModes : {};
-    delete modes[id];
-    if (active && active.id === id) {
-        const next = rest[0] || null;
-        await local.set({ instances: rest, activeInstance: next ? next.id : '', matchModes: modes });
-        await setTop(next);
-        await resetSession();
-    } else {
-        await local.set({ instances: rest, matchModes: modes });
-    }
-    return { ok: true };
+    const before = await loadInstances();
+    const known = before.list.find(i => i.id === id);
+    if (!known) return { ok: true };
+    await revoke(known);    // außerhalb der Reihe; danach wird neu gelesen
+    return serial(async () => {
+        const { list, active } = await load();
+        if (!list.some(i => i.id === id)) return { ok: true };
+        const rest = list.filter(i => i.id !== id);
+        const c = await local.get(['matchModes']);
+        const modes = (c.matchModes && typeof c.matchModes === 'object') ? c.matchModes : {};
+        delete modes[id];
+        if (active && active.id === id) {
+            await commit(rest, rest[0] || null, { matchModes: modes });
+            await resetSession();
+        } else {
+            await local.set({ instances: rest, matchModes: modes });
+        }
+        return { ok: true };
+    });
 }
 
 /** Merkt sich den Namen, den die aktive Instanz von sich nennt. */
 export async function noteInstanceName(name) {
     name = String(name || '');
     if (!name) return;
-    const { list, active } = await loadInstances();
-    if (!active || active.name === name) return;
-    active.name = name;
-    await local.set({ instances: list });
+    await serial(async () => {
+        const { list, active } = await load();
+        if (!active || active.name === name) return;
+        active.name = name;
+        await local.set({ instances: list });
+    });
 }
 
 /**
- * Eine Erneuerung kam zurück, nachdem die Instanz gewechselt wurde: Der neue
- * Schlüssel gehört der alten Instanz und wird dort abgelegt, nicht bei der aktiven.
+ * Legt das Ergebnis einer Erneuerung ab. Prüfen und Schreiben stehen in der Reihe:
+ * Zwischen beidem kann die Instanz nicht wechseln, ein Schlüssel landet also nie bei
+ * einer fremden Adresse.
+ *
+ * Gehört die Antwort nicht mehr zur aktiven Instanz (inzwischen gewechselt oder neu
+ * angemeldet), wird der neue Schlüssel bei der alten Instanz abgelegt.
  * @param {{serverUrl: string, apiRefreshToken: string}} cfg  Stand beim Absenden
  * @param {any} data  Antwort des Servers, oder null wenn er ablehnte
+ * @return {Promise<string|null>}  Zugangstoken für cfg.serverUrl, oder null
  */
-export async function parkTokens(cfg, data) {
-    const c = await local.get(['instances']);
-    const list = Array.isArray(c.instances) ? c.instances : [];
-    const inst = list.find(i => i.serverUrl === cfg.serverUrl && i.refreshToken === cfg.apiRefreshToken);
-    if (!inst) return;
-    inst.refreshToken = data ? data.refresh_token : '';
-    inst.refreshExpiresAt = data ? Date.now() + (data.refresh_expires_in || 0) * 1000 : 0;
-    await local.set({ instances: list });
+export function settleRefresh(cfg, data) {
+    return serial(async () => {
+        const now = await local.get(['serverUrl', 'apiRefreshToken', 'instances']);
+        if (now.serverUrl !== cfg.serverUrl || now.apiRefreshToken !== cfg.apiRefreshToken) {
+            const list = Array.isArray(now.instances) ? now.instances : [];
+            const inst = list.find(i => i.serverUrl === cfg.serverUrl && i.refreshToken === cfg.apiRefreshToken);
+            if (inst) {
+                inst.refreshToken = data ? data.refresh_token : '';
+                inst.refreshExpiresAt = data ? Date.now() + (data.refresh_expires_in || 0) * 1000 : 0;
+                await local.set({ instances: list });
+            }
+            return null;
+        }
+        if (!data) {
+            // ungültig, abgelaufen oder doppelt verwendet: neu anmelden
+            await local.remove(['apiRefreshToken', 'apiRefreshExpiresAt']);
+            await session.remove(['accessToken', 'accessExpiresAt', 'accessFor']);
+            return null;
+        }
+        await local.set({
+            apiRefreshToken: data.refresh_token,
+            apiRefreshExpiresAt: Date.now() + (data.refresh_expires_in || 0) * 1000,
+        });
+        await session.set({
+            accessToken: data.access_token,
+            accessExpiresAt: Date.now() + (data.expires_in || 0) * 1000,
+            accessFor: cfg.serverUrl,
+        });
+        return data.access_token;
+    });
 }

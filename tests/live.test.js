@@ -135,7 +135,7 @@ const OTP = '<!doctype html><title>Zweiter Schritt</title><form><input id="code"
             ok('Sperren wirkt am Server', (await send({ type: 'GET_LOCK' })).unlocked === false && (await send({ type: 'GET_PASSWORD', id: entryId })).password === null);
             ok('Erneut entsperren', (await send({ type: 'DO_UNLOCK', pin: PIN })).ok === true);
         }
-        await ext.evaluate(() => chrome.storage.session.remove(['accessToken', 'accessExpiresAt']));
+        await ext.evaluate(() => chrome.storage.session.remove(['accessToken', 'accessExpiresAt', 'accessFor']));
         const again = await send({ type: 'CHECK_STATUS' });
         const rotated = await ext.evaluate(() => chrome.storage.local.get(['apiRefreshToken']));
         ok('Zugang wird mit dem Erneuerungsschlüssel verlängert', !!again && again.ok === true && !!rotated.apiRefreshToken && rotated.apiRefreshToken !== tokens.refresh_token, again);

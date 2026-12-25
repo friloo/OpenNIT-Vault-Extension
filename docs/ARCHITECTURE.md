@@ -157,6 +157,9 @@ deren Einträge erscheinen in Popup und Vorschlagsliste.
   (Zugangsschlüssel, Entsperr-Status, bekannte Hosts, vorgemerkte Codes, offene Ansichten).
 - Ein Schlüssel wird nur an die Adresse gesendet, an der er ausgestellt wurde. Kommt eine Erneuerung
   zurück, nachdem gewechselt wurde, legt die Erweiterung den neuen Schlüssel bei der alten Instanz ab.
+- Adresse, aktive Instanz und Schlüssel wechseln in einem einzigen Schreibvorgang, und alle Änderungen
+  an der Liste laufen nacheinander. Der Zugangsschlüssel der Sitzung trägt die Adresse, für die er gilt
+  (`accessFor`); passt sie nicht zur aktiven Instanz, wird er nicht verwendet.
 - Der Abgleich je Eintrag gilt je Instanz.
 
 ## Sprache

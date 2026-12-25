@@ -2,9 +2,10 @@
  * Zugang zum OpenNIT-Server: Zugangstoken, Aufrufe, Stand der Schnittstelle.
  */
 import { local, session, on } from './store.js';
-import { parkTokens, noteInstanceName } from './instances.js';
+import { settleRefresh, noteInstanceName } from './instances.js';
 import { t } from '../lib/i18n.js';
 
+/** @type {{url: string, key: string, p: Promise<string|null>}|null} */
 let refreshInFlight = null;   // nur eine Erneuerung gleichzeitig (der Schlüssel rotiert)
 let serverApiVersion = null;
 let labelRequest = null;
@@ -19,18 +20,32 @@ export async function getServerUrl() {
     return c.serverUrl || null;
 }
 
-// Kurzlebiger Access-Token aus der Sitzung; ist er abgelaufen, wird er über den
-// rotierenden Refresh-Token erneuert.
-export async function getAccessToken() {
+/**
+ * Adresse und der dazu ausgestellte Zugangstoken – immer als Paar, damit ein Token
+ * nie an eine andere Adresse geht als die, für die er gilt. Der Token kommt aus der
+ * Sitzung; ist er abgelaufen oder gehört er zu einer anderen Adresse, wird er über
+ * den rotierenden Erneuerungsschlüssel neu geholt.
+ * @return {Promise<{serverUrl: string, token: string}|null>}
+ */
+async function getAccess() {
     const cfg = await local.get(['serverUrl', 'apiRefreshToken', 'apiRefreshExpiresAt']);
     if (!cfg.serverUrl || !cfg.apiRefreshToken) return null;
-    const sess = await session.get(['accessToken', 'accessExpiresAt']);
-    if (sess.accessToken && sess.accessExpiresAt && Date.now() < sess.accessExpiresAt - 30000) return sess.accessToken;
-    if (!refreshInFlight) {
-        const p = refreshAccessToken(cfg).finally(() => { if (refreshInFlight === p) refreshInFlight = null; });
-        refreshInFlight = p;
+    const sess = await session.get(['accessToken', 'accessExpiresAt', 'accessFor']);
+    if (sess.accessToken && sess.accessFor === cfg.serverUrl && sess.accessExpiresAt && Date.now() < sess.accessExpiresAt - 30000) {
+        return { serverUrl: cfg.serverUrl, token: sess.accessToken };
     }
-    return await refreshInFlight;
+    // Eine laufende Erneuerung gilt nur für dieselbe Adresse und denselben Schlüssel.
+    if (!refreshInFlight || refreshInFlight.url !== cfg.serverUrl || refreshInFlight.key !== cfg.apiRefreshToken) {
+        const flight = { url: cfg.serverUrl, key: cfg.apiRefreshToken, p: null };
+        flight.p = refreshAccessToken(cfg).finally(() => { if (refreshInFlight === flight) refreshInFlight = null; });
+        refreshInFlight = flight;
+    }
+    const token = await refreshInFlight.p;
+    return token ? { serverUrl: cfg.serverUrl, token } : null;
+}
+export async function getAccessToken() {
+    const a = await getAccess();
+    return a ? a.token : null;
 }
 
 async function refreshAccessToken(cfg) {
@@ -44,28 +59,7 @@ async function refreshAccessToken(cfg) {
             body: body.toString(),
         });
         const data = res.ok ? await res.json() : null;
-        // Inzwischen eine andere Instanz oder eine neue Anmeldung? Dann gehört die
-        // Antwort nicht mehr zu dem, was jetzt aktiv ist.
-        const now = await local.get(['serverUrl', 'apiRefreshToken']);
-        if (now.serverUrl !== cfg.serverUrl || now.apiRefreshToken !== cfg.apiRefreshToken) {
-            await parkTokens(cfg, data);
-            return null;
-        }
-        if (!data) {
-            // ungültig, abgelaufen oder doppelt verwendet: neu anmelden
-            await local.remove(['apiRefreshToken', 'apiRefreshExpiresAt']);
-            await session.remove(['accessToken', 'accessExpiresAt']);
-            return null;
-        }
-        await local.set({
-            apiRefreshToken: data.refresh_token,
-            apiRefreshExpiresAt: Date.now() + (data.refresh_expires_in || 0) * 1000,
-        });
-        await session.set({
-            accessToken: data.access_token,
-            accessExpiresAt: Date.now() + (data.expires_in || 0) * 1000,
-        });
-        return data.access_token;
+        return await settleRefresh(cfg, data);
     } catch (e) { return null; }
 }
 
@@ -76,13 +70,12 @@ async function refreshAccessToken(cfg) {
  * @return {Promise<Response|null>}
  */
 export async function apiFetch(path, opts = {}) {
-    const serverUrl = await getServerUrl();
-    const token = await getAccessToken();
-    if (!serverUrl || !token) return null;
-    // Zwischen Adresse und Token kann die Instanz gewechselt haben.
-    if ((await getServerUrl()) !== serverUrl) return null;
-    const headers = Object.assign({}, opts.headers, { 'Authorization': 'Bearer ' + token });
-    return fetch(serverUrl + path, Object.assign({}, opts, { headers }));
+    const access = await getAccess();
+    if (!access) return null;
+    // Inzwischen eine andere Instanz: Die Antwort würde niemandem mehr nützen.
+    if ((await getServerUrl()) !== access.serverUrl) return null;
+    const headers = Object.assign({}, opts.headers, { 'Authorization': 'Bearer ' + access.token });
+    return fetch(access.serverUrl + path, Object.assign({}, opts, { headers }));
 }
 
 export function formBody(obj) {
