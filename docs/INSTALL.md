@@ -27,8 +27,9 @@ verweist unter **Administration → Vault-Erweiterung** auf denselben Eintrag.
 Microsoft 365 / Keycloak). Nach erfolgreicher Anmeldung und Zustimmung ist die Erweiterung verbunden –
 der Zugang wird automatisch erneuert. Über **„Abmelden"** wird die Sitzung serverseitig widerrufen.
 
-> Voraussetzung: Der Betreiber muss ggf. die Redirect-URI der Erweiterung hinterlegen
-> (Backend → Administration → **Vault-Erweiterung**). `*.chromiumapp.org` ist standardmäßig erlaubt.
+> Die Erweiterung aus dem Chrome Web Store kann sich ohne weitere Einrichtung anmelden. Für eine entpackt
+> geladene Erweiterung oder eine aus einem anderen Store (andere Kennung) trägt der Betreiber deren
+> Rücksprungadresse `https://<Kennung>.chromiumapp.org/` unter Administration → **Vault-Erweiterung** ein.
 
 ## 3. Erweiterung konfigurieren
 
@@ -37,6 +38,18 @@ der Zugang wird automatisch erneuert. Über **„Abmelden"** wird die Sitzung se
 2. **Server-URL** eintragen (z. B. `https://vault.firma.de`, ohne `/` am Ende).
 3. **„Mit OpenNIT anmelden"** klicken und die Anmeldung bestätigen.
 4. Danach zeigt die Erweiterung „Verbunden als …" an.
+
+### Mehrere Instanzen
+
+Unter **Einstellungen → Verbindung** fügt **„Weitere Instanz hinzufügen"** eine zweite OpenNIT-Instanz
+hinzu, etwa die eines Kunden. Jede Instanz hat ihre eigene Anmeldung. Gewechselt wird im Popup über die
+Auswahl unter dem Kopf oder in den Einstellungen. Es ist immer genau eine Instanz aktiv; beim Wechsel wird
+die verlassene gesperrt.
+
+### Sprache
+
+Die Oberfläche richtet sich nach der Sprache des Browsers (Deutsch oder Englisch) und lässt sich unter
+**Einstellungen → Anzeige** fest einstellen.
 
 ## 4. Optional: PIN-Sperre
 
@@ -50,13 +63,19 @@ der Zugang wird automatisch erneuert. Über **„Abmelden"** wird die Sitzung se
 - **Autofill:** Login-Feld auf einer Website anklicken → Vorschläge erscheinen → Eintrag wählen.
 - **Popup:** Symbol anklicken → suchen → Eintrag anklicken für Details (Anzeigen/Kopieren, 2FA,
   „Auf dieser Seite ausfüllen").
-- **Neu anlegen:** im Popup auf **+** → Felder ausfüllen, Passwort per Generator erzeugen → Speichern.
+- **Neu anlegen:** im Popup auf **Neuer Eintrag** → Felder ausfüllen, Passwort per Generator erzeugen → Speichern.
+- **Abgleich:** Im Eintrag legt **Abgleich** fest, auf welchen Seiten er vorgeschlagen wird: Domain und
+  Unterseiten (Vorgabe), genau dieser Host, ganze Domain oder nie. Die Einstellung gilt nur in diesem Browser.
+- **Unverschlüsselte Seite:** Nennt ein Eintrag eine `https`-Adresse und die Seite läuft über `http`, fragt
+  die Erweiterung vor dem Ausfüllen nach.
 
 ## Fehlerbehebung
 
 | Problem | Ursache / Lösung |
 |--------|------------------|
 | „Nicht verbunden" | Server-URL prüfen (endet ohne `/`?); ggf. über **„Mit OpenNIT anmelden"** neu verbinden. Ist die Instanz erreichbar (HTTPS/Zertifikat)? |
-| Keine Vorschläge auf einer Seite | Ist der Tresor per PIN gesperrt? Passt eine hinterlegte URL zur Domain? Seite neu laden. |
-| „Seite nicht bereit" beim Ausfüllen | Seite einmal neu laden, damit das Content-Script aktiv ist. |
+| Keine Vorschläge auf einer Seite | Ist der Tresor per PIN gesperrt? Passt eine hinterlegte URL zur Domain? Steht der Abgleich des Eintrags auf „nie" oder „genau dieser Host"? Ist die richtige Instanz aktiv? Seite neu laden. |
+| „Erneut klicken zum Bestätigen" in der Vorschlagsliste | Die Erweiterung konnte nicht sicher feststellen, dass die Liste unverdeckt zu sehen war, etwa weil die Seite etwas darüberlegt. Ein zweiter Klick wählt den Eintrag. |
+| Anmeldung scheitert bei entpackter Erweiterung | Die Rücksprungadresse der Erweiterung muss am Server eingetragen sein (siehe Abschnitt 2). |
+| „Seite nicht bereit" beim Ausfüllen | Seite einmal neu laden, damit das Inhaltsskript aktiv ist. |
 | Favicons fehlen | Werden serverseitig per Cron nachgeladen; erscheinen nach dem ersten Durchlauf. |

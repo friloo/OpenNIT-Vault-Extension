@@ -1,6 +1,6 @@
 # Datenschutzerklärung – OpenNIT Vault (Browser-Erweiterung)
 
-_Stand: 2026-07-01 · Version 2.2.2_
+_Stand: 2026-12-25_
 
 > Kurzfassung: Die Erweiterung sendet Daten **ausschließlich** an die von dir konfigurierte
 > OpenNIT-Instanz. Es gibt **keine** Telemetrie, **keine** Analyse-/Tracking-Dienste, **keine**
@@ -16,16 +16,19 @@ technisches Client-Werkzeug ohne eigenen Server.
 
 | Datum | Zweck | Speicherort |
 |-------|-------|-------------|
-| **Server-URL** | Adresse deiner OpenNIT-Instanz | lokal (`chrome.storage.local`) |
-| **Sitzungstoken** | Authentifizierung gegenüber deiner Instanz (per SSO ausgestellt) | lokal (`chrome.storage.local`) |
-| **Einstellungen** (PIN-Sperrdauer, Zwischenablage-Option) | Verhalten der Erweiterung | lokal (`chrome.storage.local`) |
+| **Server-Adressen** | Adressen der OpenNIT-Instanzen, mit denen du die Erweiterung verbunden hast | lokal (`chrome.storage.local`) |
+| **Sitzungstoken** | Authentifizierung gegenüber der jeweiligen Instanz (per SSO ausgestellt), je Instanz getrennt | lokal (`chrome.storage.local`) |
+| **Einstellungen** (PIN-Sperrdauer, Zwischenablage-Option, Sprache) | Verhalten der Erweiterung | lokal (`chrome.storage.local`) |
+| **Abgleich je Eintrag** (Nummer des Eintrags und gewählte Regel, ohne Titel oder Adresse) | Legt fest, auf welchen Seiten ein Eintrag vorgeschlagen wird | lokal (`chrome.storage.local`), nur in diesem Browser |
+| **Seiten, für die nie gespeichert werden soll** (Hostnamen) | „Nie für diese Seite" im Speichern-Hinweis | lokal (`chrome.storage.local`) |
 | **Entsperr-Status** | Merkt, ob die PIN-Sperre entsperrt ist | Sitzungsspeicher (`chrome.storage.session`, wird beim Schließen des Browsers gelöscht) |
 | **Adressen mit Eintrag** (nur Hostnamen, ohne Titel oder Benutzernamen) | Der Hinweis „Tresor gesperrt" erscheint nur auf Seiten, für die es einen Eintrag gibt | Sitzungsspeicher (`chrome.storage.session`, wird beim Schließen des Browsers und beim Abmelden gelöscht) |
 | **Beim Anmelden eingegebene Zugangsdaten** | Angebot „Passwort speichern?" nach einer Anmeldung | Sitzungsspeicher, höchstens 90 Sekunden bis zu deiner Entscheidung; gespeichert wird nur auf deinen Klick, und dann in deiner Instanz |
 | **Vormerkung für den 2FA-Code** (Nummer des Eintrags je Tab) | Der Code liegt für den zweiten Anmeldeschritt bereit | Sitzungsspeicher, höchstens 5 Minuten |
 | **Tresor-Einträge** (Titel, Benutzername, URL, Notizen, ob 2FA vorhanden) | Anzeige & Suche | flüchtig im Arbeitsspeicher (max. 5 Min zwischengespeichert) |
 | **Passwörter / 2FA-Codes** | Autofill & Kopieren | flüchtig, **nur im Moment der Nutzung** vom Server abgerufen; nicht dauerhaft gespeichert |
-| **Aktive Tab-Adresse** | Passende Vorschläge zur aufgerufenen Seite | flüchtig, nicht gespeichert, nicht übertragen (außer als Teil der API-Abfrage an deine Instanz) |
+| **Aktive Tab-Adresse** | Passende Vorschläge zur aufgerufenen Seite | flüchtig, nicht gespeichert, nicht übertragen: Der Abgleich geschieht im Browser |
+| **Ansichten auf der Webseite** (Inhalt von Vorschlagsliste, Speichern-Hinweis und Passkey-Dialog) | Anzeige im Rahmen der Erweiterung | Sitzungsspeicher, höchstens 10 Minuten |
 
 Die Erweiterung erstellt **keine** Nutzungsprofile und protokolliert **kein** Surfverhalten.
 
@@ -33,8 +36,13 @@ Die Erweiterung erstellt **keine** Nutzungsprofile und protokolliert **kein** Su
 
 - Es werden Daten **ausschließlich** an die von dir eingetragene **OpenNIT-Server-URL** übertragen
   (verschlüsselt via HTTPS, sofern deine Instanz HTTPS nutzt).
-- Übertragen werden: der Sitzungstoken (zur Authentifizierung), die aktuelle Seiten-Adresse (zum Finden
-  passender Einträge), sowie beim Anlegen neuer Einträge die von dir eingegebenen Felder.
+- Übertragen werden: der Sitzungstoken (zur Authentifizierung) sowie beim Anlegen und Ändern von Einträgen
+  die von dir eingegebenen Felder. Welche Einträge zu einer Seite passen, ermittelt die Erweiterung im
+  Browser; die Adressen der Seiten, die du besuchst, werden dafür nicht übertragen. Speicherst du eine
+  Anmeldung, wird die Adresse dieser Seite Teil des Eintrags.
+- Bei mehreren Instanzen geht jeder Sitzungstoken nur an die Instanz, die ihn ausgestellt hat.
+- Die Liste öffentlicher Domain-Endungen (Public Suffix List) liegt im Paket der Erweiterung. Sie wird
+  nicht aus dem Netz nachgeladen.
 - Es erfolgt **keine** Übermittlung an Anthropic, Google (außer der Chrome-Sync deines eigenen Browsers,
   falls du ihn aktiviert hast) oder sonstige Dritte.
 
@@ -46,7 +54,6 @@ Siehe [`docs/PERMISSIONS.md`](docs/PERMISSIONS.md). Kurz:
   Seiten zu erkennen und auf Wunsch auszufüllen. Es werden **keine** Seiteninhalte gelesen oder
   übertragen, außer den zum Ausfüllen nötigen Formularfeldern – und diese verlassen den Browser nicht.
 - **storage**: lokale Speicherung von URL, Sitzungstoken und Einstellungen.
-- **scripting / activeTab**: Einfügen der Zugangsdaten in das aktive Tab-Formular.
 - **alarms / offscreen**: automatisches Leeren der Zwischenablage nach dem Kopieren.
 
 ## 5. Zwischenablage
@@ -56,8 +63,8 @@ Zwischenablage entfernt.
 
 ## 6. Speicherdauer
 
-- Server-URL, Sitzungstoken und Einstellungen bleiben lokal gespeichert, bis du sie änderst oder die Erweiterung
-  entfernst.
+- Server-Adressen, Sitzungstoken, Einstellungen und der Abgleich je Eintrag bleiben lokal gespeichert, bis du
+  sie änderst, die Instanz entfernst oder die Erweiterung deinstallierst.
 - Zwischengespeicherte Einträge werden spätestens nach 5 Minuten bzw. beim Sperren verworfen.
 - Passwörter/2FA-Codes werden nicht dauerhaft gespeichert.
 
@@ -81,11 +88,13 @@ eine erreichbare Kontaktadresse ergänzen.
 
 **Controller.** The operator of the OpenNIT instance you connect to. The extension itself has no server.
 
-**Data processed.** Server URL, session tokens and settings (stored locally); unlock state and the host names
+**Data processed.** Server URLs, session tokens (kept separately per instance), settings and the per-entry
+matching rule (stored locally); unlock state and the host names
 that have a vault entry (session storage, cleared when the browser closes); credentials you type when signing
 in, held in session storage for at most 90 seconds until you decide whether to save them; vault entry metadata (title, username, URL, notes, whether 2FA exists –
 cached in memory for up to 5 minutes); passwords/2FA codes (fetched **only** at the moment of use, never
-stored permanently); the active tab URL (to find matching entries).
+stored permanently); the active tab URL (to find matching entries – compared inside the browser, not
+transmitted).
 
 **Transmission.** Data is sent **only** to your configured OpenNIT server URL over HTTPS. Nothing is sent
 to Anthropic, Google or any third party.

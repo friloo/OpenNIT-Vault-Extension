@@ -5,6 +5,55 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
 
 ## [Unreleased]
 
+### Sicherheit
+- **Elemente auf der Webseite in einem eigenen Rahmen der Erweiterung:** Vorschlagsliste, Speichern-Hinweis,
+  Passkey-Dialog und Meldungen laufen jetzt in einem Rahmen mit der Herkunft der Erweiterung. Die Webseite
+  kann nicht hineinsehen und nichts darin auslösen, auch nicht über das Inhaltsskript. Bisher lagen diese
+  Elemente abgeschirmt, aber im Dokument der Seite.
+- **Die Webseite erfährt nichts mehr vom Tresor:** Titel, Benutzernamen, Passwörter auf Anfrage, Signaturen
+  und der Name der Instanz verlassen den Hintergrunddienst nicht mehr in Richtung Seite. In die Seite gelangt
+  nur, was in ein Feld geschrieben wird.
+- **Schutz vor verdeckten Klicks:** Die Liste prüft, ob sie tatsächlich zu sehen ist. Liegt etwas darüber
+  oder hat die Seite sie unsichtbar gemacht, fragt sie nach und wählt erst beim zweiten Klick.
+- **Zuordnung über die registrierbare Domain:** Welche Einträge zu einer Seite passen, richtet sich nach der
+  Public Suffix List. Ein Eintrag für eine öffentliche Endung wie `github.io` oder `co.uk` passt nirgends
+  mehr. Dieselbe Regel gilt für die Adresse, für die eine Seite einen Passkey anfragen darf.
+- **Warnung vor unverschlüsselten Seiten:** Nennt ein Eintrag eine `https`-Adresse und die Seite läuft über
+  `http`, füllt die Erweiterung erst nach einer Bestätigung aus.
+- **Nachrichtentabelle im Hintergrunddienst:** Jede Nachricht steht mit der Angabe, ob Webseiten sie senden
+  dürfen, in einer Tabelle. Unbekannte Nachrichten werden abgelehnt. Die Zwischenablage lässt sich aus
+  Webseiten nicht mehr beschreiben.
+- **Ausfüllen aus dem Popup:** Das Passwort holt und verschickt jetzt der Hintergrunddienst, und nur an
+  Rahmen, deren Adresse zum Eintrag passt. Das Popup selbst fasst es dafür nicht mehr an.
+- Zwei Protokollzeilen mit der Anmeldeadresse aus den Einstellungen entfernt.
+
+### Hinzugefügt
+- **Abgleich je Eintrag:** Im Eintrag lässt sich festlegen, auf welchen Seiten er vorgeschlagen wird: Domain
+  und Unterseiten (Vorgabe), genau dieser Host, ganze Domain oder nie. Die Einstellung gilt nur in diesem
+  Browser.
+- **Mehrere OpenNIT-Instanzen:** In den Einstellungen lassen sich weitere Instanzen hinzufügen, jede mit
+  eigener Anmeldung. Gewechselt wird im Popup oder in den Einstellungen; die verlassene Instanz wird dabei
+  gesperrt.
+- **Englische Oberfläche:** Die Erweiterung folgt der Sprache des Browsers und lässt sich in den
+  Einstellungen auf Deutsch oder Englisch festlegen.
+- **Speichern-Hinweis anpassbar:** Titel und Benutzername lassen sich vor dem Speichern ändern.
+- **Bildschirmleser:** Die Vorschlagsliste ist als Auswahlliste ausgezeichnet und sagt Anzahl und markierte
+  Zeile an; die Dialoge sind als Dialog ausgezeichnet.
+
+### Geändert
+- Die Liste der Einträge im Popup lädt nach einer Änderung am Abgleich neu, damit die Treffer stimmen.
+- `README` und Installationsanleitung nennen die Rücksprungadresse richtig: Ohne Einstellung am Server
+  kann sich nur die Erweiterung aus dem Chrome Web Store anmelden.
+
+### Intern
+- Hintergrunddienst, Inhaltsskript und Popup sind in Module aufgeteilt (`bg/`, `content/`, `popup/`, `lib/`).
+- ESLint und eine Typprüfung über die JSDoc-Angaben laufen mit `npm test` und in der CI.
+- Neuer Test gegen ein echtes OpenNIT (`npm run test:live`) und Prüfungen ohne Browser für Zuordnung und
+  Übersetzungen.
+- Ein Versions-Tag baut Paket und Store-Bilder und legt sie als Veröffentlichung auf GitHub ab. Die
+  Store-Bilder entstehen aus der echten Erweiterung.
+- `docs/BROWSERS.md` beschreibt Edge und was für Firefox fehlt.
+
 ## [2.9.1] - 2026-12-19
 
 ### Sicherheit

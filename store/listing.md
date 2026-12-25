@@ -42,7 +42,9 @@ FUNKTIONEN
 • PIN-Sperre mit demselben PIN wie dein Web-Tresor, auf Wunsch entsperren mit Windows Hello oder Touch ID
 • Tastenkürzel zum Ausfüllen, Kontextmenü zum Einfügen
 • Zwischenablage wird nach dem Kopieren automatisch geleert
-• Heller und dunkler Modus
+• Mehrere OpenNIT-Instanzen nebeneinander, etwa die eigene und die eines Kunden
+• Je Eintrag einstellbar, auf welchen Seiten er vorgeschlagen wird; Warnung auf unverschlüsselten Seiten
+• Heller und dunkler Modus, Deutsch und Englisch
 
 SICHERHEIT & DATENSCHUTZ
 • Kein Remote-Code, keine Telemetrie, keine Drittanbieter-Server
@@ -73,7 +75,9 @@ FEATURES
 • PIN lock using the same PIN as your web vault, optionally unlock with Windows Hello or Touch ID
 • Keyboard shortcut to fill, context menu to insert
 • Clipboard is cleared automatically after copying
-• Light and dark mode
+• Several OpenNIT instances side by side, for example your own and a customer's
+• Per-entry control over the sites an entry is suggested on; warning on unencrypted pages
+• Light and dark mode, German and English
 
 SECURITY & PRIVACY
 • No remote code, no telemetry, no third-party servers
