@@ -16,6 +16,9 @@
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
+const https = require('https');
+const os = require('os');
+const { execFileSync } = require('child_process');
 const { chromium } = require('playwright');
 const { launchExtension, until, vaultFrame } = require('../tests/helpers');
 const CHROMIUM = process.env.CHROMIUM_PATH || undefined;
@@ -30,7 +33,10 @@ const LOGO = dataUrl(EXT + 'logo.png');
 
 // ── Beispieldaten: ein nachgestellter OpenNIT-Server ────────────────────────
 let port = 0;
-const portal = () => `http://portal.example.test:${port}`;
+let sitePort = 0;
+// Passkeys aus dem Tresor gibt es nur über https. Die Beispielseite läuft deshalb verschlüsselt,
+// mit einem Zertifikat, das nur für diesen Lauf erzeugt wird.
+const portal = () => `https://portal.example.test:${sitePort}`;
 function entries() {
     return [
         { id: 1, title: 'Microsoft 365 Admin', username: 'admin@firma.de', url: 'https://login.microsoftonline.com', has_totp: true, can_write: true, favorite: true, last_used_at: '2026-12-18 09:00:00', field_count: 2, passkey_count: 1, expires_at: '2027-03-31' },
@@ -49,7 +55,7 @@ const PASSKEYS = [
 ];
 let scheme = 'light';
 let unlocked = false;
-const server = http.createServer((q, r) => {
+const handler = (q, r) => {
     q.on('data', () => {});
     q.on('end', () => {
         const u = new URL(q.url, 'http://x');
@@ -74,7 +80,20 @@ const server = http.createServer((q, r) => {
         if (/^\/entries\/\d+\/totp$/.test(p)) return json({ ok: true, code: '482913', remaining: 18 });
         return json({ error: 'nf' }, 404);
     });
-});
+};
+const server = http.createServer(handler);
+
+/** Zertifikat für die Beispielseite, nur für diesen Lauf. */
+function siteCert() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'onv-store-'));
+    try {
+        execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=portal.example.test',
+            '-addext', 'subjectAltName=DNS:portal.example.test', '-keyout', path.join(dir, 'k.pem'), '-out', path.join(dir, 'c.pem')], { stdio: 'ignore' });
+        return { key: fs.readFileSync(path.join(dir, 'k.pem')), cert: fs.readFileSync(path.join(dir, 'c.pem')) };
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+}
 
 const SITE = scheme => '<!doctype html><html><head><meta charset="utf-8"><title>Kundenportal</title></head><body style="margin:0;font-family:' + FONT.replace(/"/g, "'") + ';background:' + (scheme === 'dark' ? '#0f1115' : '#f3f4f6') + '">'
     + '<div style="padding:14px 22px;font-weight:600;color:' + (scheme === 'dark' ? '#e8eaed' : '#111827') + '">Kundenportal</div>'
@@ -88,8 +107,11 @@ const SITE = scheme => '<!doctype html><html><head><meta charset="utf-8"><title>
 async function shots() {
     await new Promise(r => server.listen(0, '127.0.0.1', r));
     port = server.address().port;
-    // Doppelte Auflösung; Passkeys gibt es nur in sicherem Kontext, deshalb gilt die Beispielseite als sicher.
-    const b = await launchExtension({ args: ['--force-device-scale-factor=2', '--hide-scrollbars', `--unsafely-treat-insecure-origin-as-secure=${portal()}`] });
+    const site = https.createServer(siteCert(), handler);
+    await new Promise(r => site.listen(0, '127.0.0.1', r));
+    sitePort = site.address().port;
+    // Doppelte Auflösung. Das Zertifikat der Beispielseite kennt der Browser nicht, deshalb der Schalter.
+    const b = await launchExtension({ args: ['--force-device-scale-factor=2', '--hide-scrollbars', '--ignore-certificate-errors'] });
     const { ctx, EXT: BASE } = b;
     const S = {};
     try {
@@ -156,6 +178,7 @@ async function shots() {
     } finally {
         await b.close();
         server.close();
+        site.close();
     }
     return S;
 }
