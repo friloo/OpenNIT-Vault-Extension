@@ -29,9 +29,11 @@ export function openNewPanel() {
     loadTargets(() => fillTargetSelect('new'));
     chrome.tabs.query({ active: true, currentWindow: true }, tabs => {
         const url = tabs[0]?.url;
-        if (url && !url.startsWith('chrome://') && !url.startsWith('chrome-extension://')) {
-            $('neUrl').value = url;
-        }
+        // Nur Adresse und Pfad: Was hinter ? und # steht, kann ein Sitzungs- oder Rücksetzschlüssel sein.
+        try {
+            const u = new URL(url || '');
+            if (/^https?:$/.test(u.protocol)) $('neUrl').value = u.origin + u.pathname;
+        } catch (e) { /* keine Webseite */ }
     });
     S.formDirty = false;
     $('neTitle').focus();
@@ -160,7 +162,7 @@ function addFieldRow(f) {
     row.className = 'cf-row';
     const secret = !!(f && f.is_secret);
     row.innerHTML = '<div class="cf-inputs">'
-        + '<input class="panel-input cf-name" type="text" placeholder="' + escAttr(t('Name')) + '" aria-label="' + escAttr(t('Name des Zusatzfelds')) + '" autocomplete="off" maxlength="100">'
+        + '<input class="panel-input cf-name" type="text" placeholder="' + escAttr(t('Name')) + '" aria-label="' + escAttr(t('Name des Zusatzfelds')) + '" autocomplete="off" spellcheck="false" maxlength="100">'
         + '<input class="panel-input cf-val" type="' + (secret ? 'password' : 'text') + '" placeholder="' + escAttr(t('Wert')) + '" aria-label="' + escAttr(t('Wert des Zusatzfelds')) + '" autocomplete="off" spellcheck="false">'
         + '</div><div class="cf-opts"><label><input type="checkbox" class="cf-secret"' + (secret ? ' checked' : '') + '> ' + esc(t('Geheim')) + '</label>'
         + '<button class="link-btn danger cf-del" type="button">' + esc(t('Entfernen')) + '</button></div>';

@@ -343,8 +343,8 @@ function renderSave(v) {
         html += '<div class="bs">' + t('Für <b>{title}</b>{user} wurde ein anderes Passwort verwendet als gespeichert.', { title: esc(v.entryTitle), user: v.user ? ' (' + esc(v.user) + ')' : '' }) + '</div>';
     } else {
         html += '<div class="bs">' + t('Anmeldung bei <b>{host}</b> im Tresor ablegen.', { host: esc(v.host) }) + '</div>'
-            + '<label for="sv-title">' + esc(t('Titel')) + '</label><input type="text" id="sv-title" maxlength="200" value="' + esc(v.host) + '">'
-            + '<label for="sv-user">' + esc(t('Benutzername')) + '</label><input type="text" id="sv-user" maxlength="300" value="' + esc(v.user) + '">';
+            + '<label for="sv-title">' + esc(t('Titel')) + '</label><input type="text" id="sv-title" spellcheck="false" maxlength="200" value="' + esc(v.host) + '">'
+            + '<label for="sv-user">' + esc(t('Benutzername')) + '</label><input type="text" id="sv-user" spellcheck="false" autocomplete="off" maxlength="300" value="' + esc(v.user) + '">';
         if (v.targets) html += '<label for="sv-target">' + esc(t('Ablegen in')) + '</label><select id="sv-target">' + targetOptions(v.targets) + '</select>';
     }
     html += '<div class="row"><button type="button" class="link never">' + esc(t('Nie für diese Seite')) + '</button><button type="button" class="later">' + esc(t('Später')) + '</button>'
@@ -511,7 +511,7 @@ function renderPasskeyCreate(v, label) {
     });
     html += '<option value="">' + esc(t('Neuer Eintrag')) + '</option></select>'
         + '<div class="new"' + ((v.entries || []).length ? ' hidden' : '') + '>'
-        + '<label for="pk-title">' + esc(t('Titel')) + '</label><input type="text" id="pk-title" maxlength="200" value="' + esc(v.rpName) + '">'
+        + '<label for="pk-title">' + esc(t('Titel')) + '</label><input type="text" id="pk-title" spellcheck="false" maxlength="200" value="' + esc(v.rpName) + '">'
         + '<label for="pk-target">' + esc(t('Ziel')) + '</label><select id="pk-target">' + targetOptions(v.targets) + '</select></div>';
     const form = document.createElement('div');
     form.innerHTML = html;

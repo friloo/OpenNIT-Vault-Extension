@@ -141,6 +141,10 @@ select.form-control { cursor: pointer; }
         <div class="card-body">
             <span class="form-text" data-i18n="Windows Hello, Touch ID oder ein Sicherheitsschlüssel entsperrt den Tresor statt des PIN. Zum Einrichten muss der Tresor gerade entsperrt sein (PIN im Popup eingeben). Der PIN bleibt als Rückfall.">Windows Hello, Touch ID oder ein Sicherheitsschlüssel entsperrt den Tresor statt des PIN. Zum Einrichten muss der Tresor gerade entsperrt sein (PIN im Popup eingeben). Der PIN bleibt als Rückfall.</span>
             <div class="device-list" id="deviceKeyList"></div>
+            <div class="form-group" id="deviceKeyPinRow" style="display:none;">
+                <label class="form-label" for="deviceKeyPin" data-i18n="Tresor-PIN zur Bestätigung">Tresor-PIN zur Bestätigung</label>
+                <input class="form-control" id="deviceKeyPin" type="password" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="64" style="max-width:180px;">
+            </div>
             <div class="btn-row">
                 <button class="btn" id="btnDeviceRegister" type="button" data-i18n="Dieses Gerät registrieren">Dieses Gerät registrieren</button>
                 <span id="deviceKeyMsg" class="note"></span>

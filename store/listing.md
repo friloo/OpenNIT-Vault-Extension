@@ -112,7 +112,9 @@ Alle Bilder erzeugt `node tools/make_store_images.js` aus der echten Erweiterung
 ## Datenschutz-Angaben (Data usage im Dashboard)
 
 - Erhobene Datentypen: **Authentifizierungsinformationen** (Sitzungstoken), **Website-Inhalte** nur für
-  Autofill (verlassen den Browser nicht).
+  Autofill. Sie gehen ausschließlich an die eigene OpenNIT-Instanz, und nur in drei Fällen: beim Speichern
+  einer Anmeldung, zum Vergleich eines geänderten Passworts bei einem schon benutzten Eintrag, und der Name
+  einer Seite, die nach einem Passkey fragt, wenn im Tresor Passkeys liegen.
 - Nicht verkauft/weitergegeben. Nicht für Werbung/Bonität genutzt.
 - Verschlüsselte Übertragung (HTTPS).
 - **Datenschutzerklärung-URL:** <https://github.com/friloo/OpenNIT-Vault-Extension/blob/main/PRIVACY.md>

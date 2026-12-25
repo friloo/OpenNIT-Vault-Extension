@@ -182,6 +182,8 @@ export async function setInstanceUrl(rawUrl, opts, beforeLeave) {
             target = active;
             target.serverUrl = url; target.name = ''; target.refreshToken = ''; target.refreshExpiresAt = 0;
             extra = await perEntryWithout(active.id);
+            // Neue Kennung: Was noch unter der alten vermerkt wird, hängt nicht am neuen Server.
+            target.id = newId();
         }
         if (!target) { target = { id: newId(), serverUrl: url, name: '' }; list.push(target); }
         await commit(list, target, extra);
@@ -290,7 +292,8 @@ export async function removeInstance(id) {
 
 /** Merkt sich den Namen, den die aktive Instanz von sich nennt. */
 export async function noteInstanceName(name) {
-    name = String(name || '');
+    // Den Namen nennt der Server selbst; er steht neben der Adresse und darf sie nicht verdrängen.
+    name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
     if (!name) return;
     await serial(async () => {
         const { list, active } = await load();

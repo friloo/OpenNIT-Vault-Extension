@@ -117,6 +117,14 @@ function ssoMsg(msg, ok) {
     if (ok) setTimeout(() => { el.innerHTML = ''; }, 3000);
 }
 
+const hostOfUrl = raw => { try { return new URL(raw).host; } catch { return String(raw).slice(0, 80); } };
+function sameServer(a, b) {
+    try {
+        const x = new URL(a), y = new URL(b);
+        return x.origin === y.origin && x.pathname.replace(/\/+$/, '') === y.pathname.replace(/\/+$/, '');
+    } catch { return false; }
+}
+
 async function loginWithSso() {
     const url = $('serverUrl').value.trim().replace(/\/$/, '');
     if (!url) { ssoMsg(t('Bitte zuerst die Server-URL eingeben.'), false); return; }
@@ -145,6 +153,11 @@ async function loginWithSso() {
         try { params = new URL(redirect).searchParams; } catch { ssoMsg(t('Ungültige Antwort.'), false); return; }
         if (params.get('error')) { ssoMsg(t('Abgelehnt ({reason}).', { reason: params.get('error') }), false); return; }
         if (params.get('state') !== state) { ssoMsg(t('Sicherheitsprüfung fehlgeschlagen (state).'), false); return; }
+        // Nennt die Antwort ihren Aussteller (RFC 9207), muss es der Server sein, bei dem die
+        // Anmeldung begann. Sonst könnte eine Instanz die Zustimmung auf eine andere umlenken
+        // und deren Autorisierungscode hier einsammeln.
+        const iss = params.get('iss');
+        if (iss && !sameServer(iss, url)) { ssoMsg(t('Die Antwort kam von einem anderen Server ({host}). Die Anmeldung wurde abgebrochen.', { host: hostOfUrl(iss) }), false); return; }
         const code = params.get('code');
         if (!code) { ssoMsg(t('Kein Autorisierungscode erhalten.'), false); return; }
         try {
@@ -244,7 +257,7 @@ function loadConnStatus() {
             if (data.app_name) { $('optTitle').textContent = 'Vault'; }
             if (data.user) { $('headerUser').textContent = data.app_name ? (data.user + ' · ' + data.app_name) : data.user; $('headerStatus').style.display = ''; }
             showServerCompat(Number(data.api_version || 0));
-            initDeviceKeys(Number(data.api_version || 0) >= 3, !!data.pin_enabled);
+            initDeviceKeys(Number(data.api_version || 0) >= 3, !!data.pin_enabled, Number(data.api_version || 0));
         }
     });
 }
@@ -268,11 +281,14 @@ function deviceLabel() {
     const br = /Edg\//.test(ua) ? 'Edge' : /Vivaldi/.test(ua) ? 'Vivaldi' : /Brave/.test(ua) ? 'Brave' : 'Chrome';
     return os + ' · ' + br;
 }
-function initDeviceKeys(available, pinEnabled) {
+function initDeviceKeys(available, pinEnabled, api) {
     const grp = $('deviceKeyGroup');
     if (!grp) return;
     if (!available || !window.PublicKeyCredential) { grp.style.display = 'none'; return; }
     grp.style.display = '';
+    // Ab Server-Stand 5 gehört die PIN zum Registrieren dazu.
+    $('deviceKeyPinRow').style.display = api >= 5 && pinEnabled ? '' : 'none';
+    $('deviceKeyPin').value = '';
     const msg = $('deviceKeyMsg');
     if (!pinEnabled) {
         msg.className = 'note warn';
@@ -305,10 +321,27 @@ async function loadDeviceKeys() {
 async function registerDeviceKey() {
     const msg = $('deviceKeyMsg');
     const btn = $('btnDeviceRegister');
+    const pinRow = $('deviceKeyPinRow'), pinEl = $('deviceKeyPin');
+    const pin = pinRow.style.display === 'none' ? '' : pinEl.value;
+    if (pinRow.style.display !== 'none' && !pin) {
+        msg.className = 'note warn';
+        msg.textContent = t('Bitte zuerst den Tresor-PIN eingeben.');
+        pinEl.focus();
+        return;
+    }
     btn.disabled = true;
     msg.className = 'note';
     msg.textContent = '…';
-    const begin = await send({ type: 'DEVICE_KEY_BEGIN' });
+    const begin = await send({ type: 'DEVICE_KEY_BEGIN', pin });
+    pinEl.value = '';
+    if (begin && begin.pinRequired) {
+        pinRow.style.display = '';
+        msg.className = 'note warn';
+        msg.textContent = t('Bitte zuerst den Tresor-PIN eingeben.');
+        btn.disabled = false;
+        pinEl.focus();
+        return;
+    }
     if (!begin || !begin.ok) {
         msg.className = 'note warn';
         msg.textContent = begin && begin.locked ? t('Tresor gesperrt – bitte zuerst im Popup mit dem PIN entsperren.') : ((begin && begin.error) || t('Keine Verbindung zum Server.'));
@@ -346,7 +379,7 @@ async function registerDeviceKey() {
 
 // Der Server nennt den Stand seiner Schnittstelle. Fehlt er oder ist er zu
 // alt, sagt die Seite, welche Funktionen deshalb verborgen bleiben.
-const REQUIRED_API = 4;
+const REQUIRED_API = 5;
 function showServerCompat(v) {
     const el = $('serverCompat');
     if (!el) return;
@@ -357,7 +390,8 @@ function showServerCompat(v) {
         return;
     }
     el.className = 'note warn';
-    const list = v >= 3 ? t('Löschen rückgängig machen sowie Ablaufdatum und Zusatzfelder bearbeiten.')
+    const list = v >= 4 ? t('Schutz der Entsperrung: Bindung an diese Browser-Sitzung und PIN-Abfrage beim Registrieren eines Geräts.')
+        : v >= 3 ? t('Löschen rückgängig machen sowie Ablaufdatum und Zusatzfelder bearbeiten.')
         : v >= 2 ? t('Favoriten, „zuletzt verwendet", das Entsperren mit dem Gerät, Löschen rückgängig machen sowie Ablaufdatum und Zusatzfelder bearbeiten.')
         : t('Team-/Ordnerwahl beim Anlegen, Zusatzfelder, Passwort-Gesundheit, „Passwort aktualisieren?", Passkeys, Favoriten, das Entsperren mit dem Gerät und Löschen rückgängig machen. Ein eingetragenes 2FA-Secret wird von älteren Servern verworfen.');
     el.textContent = t('Server-Schnittstelle zu alt (Stand {v}, benötigt {need}). Ohne Server-Update fehlen: {list}', { v, need: REQUIRED_API, list });

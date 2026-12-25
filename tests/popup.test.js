@@ -71,10 +71,10 @@ function stubs() {
             sendMessage(msg, cb) { window.__log.push(msg); const r = window.__stub[msg.type]; if (cb) setTimeout(() => cb(typeof r === 'function' ? r(msg) : r), cfg.slow && msg.type === 'GET_ENTRIES' ? 700 : 0); },
             openOptionsPage() { window.__log.push({ type: '__OPTIONS' }); } },
         i18n: { getUILanguage: () => cfg.uiLang || 'de' },
-        storage: { onChanged: { addListener() {} },
+        storage: { onChanged: { addListener(fn) { (window.__changed = window.__changed || []).push(fn); } },
                    local: { get(k, cb) { const v = Object.assign(cfg.noServer ? {} : { serverUrl: 'https://vault.firma.de' }, cfg.lang ? { lang: cfg.lang } : {}); if (!cb) return Promise.resolve(v); cb(v); }, set(o, cb) { window.__log.push({ type: '__SET', o }); cb && cb(); },
                             remove(k, cb) { window.__log.push({ type: '__REMOVE', area: 'local', k }); cb && cb(); } },
-                   session: { remove(k, cb) { window.__log.push({ type: '__REMOVE', area: 'session', k }); cb && cb(); } } },
+                   session: { get() { return Promise.resolve(cfg.unlock ? { unlock: cfg.unlock } : {}); }, remove(k, cb) { window.__log.push({ type: '__REMOVE', area: 'session', k }); cb && cb(); } } },
         tabs: { query(q, cb) { cb([{ id: 1, url: cfg.tabUrl || 'https://login.microsoftonline.com/' }]); },
             sendMessage(id, m, cb) { window.__log.push(Object.assign({ __tab: id }, m)); cb && cb(cfg.nofield ? { ok: true, filled: false } : { ok: true, filled: true }); },
             create(o, cb) { window.__log.push({ type: '__TAB', url: o.url }); cb && cb(); } },
@@ -254,6 +254,29 @@ function stubs() {
         await shot('8-gesperrt');
         await page.click('#btnLockOptions');
         ok(T('Gesperrt: Einstellungen erreichbar'), (await log('__OPTIONS')).length === 1);
+        ok(T('Gesperrt: Der Sperrschirm nennt den Server, an den die PIN geht'), (await page.textContent('#lockHost')) === 'vault.firma.de');
+
+        // 9b Sperre von anderswo, während das Popup offen ist: Geladenes verschwindet
+        const lockElsewhere = () => page.evaluate(() => {
+            sessionStorage.setItem('__cfg', JSON.stringify({ locked: true }));
+            (window.__changed || []).forEach(fn => fn({ unlock: { oldValue: { until: 1 } } }, 'session'));
+        });
+        await open({});
+        const rowsOpen = await page.evaluate(() => document.querySelectorAll('#eList .entry').length);
+        await lockElsewhere();
+        await page.waitForTimeout(500);
+        ok(T('Sperre von anderswo: Liste verschwindet, Sperrschirm erscheint'), rowsOpen > 0 && (await vis('#lockScreen')) && (await page.evaluate(() => document.querySelectorAll('#eList .entry').length)) === 0, rowsOpen);
+        await open({});
+        await page.click('#btnNew'); await page.waitForTimeout(250);
+        await page.fill('#neTitle', 'Angefangen');
+        await lockElsewhere();
+        await page.waitForTimeout(400);
+        ok(T('Sperre von anderswo: Ein angefangenes Formular bleibt hinter dem Sperrschirm erhalten'), (await vis('#lockScreen')) && (await page.inputValue('#neTitle')) === 'Angefangen');
+        // Die Frist läuft ab, während das Popup offen ist
+        await open({ unlock: { until: Date.now() + 1200 } });
+        await page.evaluate(() => sessionStorage.setItem('__cfg', JSON.stringify({ locked: true })));
+        await page.waitForTimeout(2200);
+        ok(T('Abgelaufene Frist: Das offene Popup zeigt den Sperrschirm'), await vis('#lockScreen'));
 
         // 10 Ersteinrichtung
         await open({ status: { ok: false, reason: 'not_configured' }, noServer: true });

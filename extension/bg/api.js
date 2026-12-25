@@ -48,7 +48,11 @@ export async function getAccessToken() {
     return a ? a.token : null;
 }
 
-async function refreshAccessToken(cfg) {
+/**
+ * Tauscht den Erneuerungsschlüssel gegen einen neuen Zugang.
+ * @return {Promise<{data: any}|{refused: true}|null>} null: Server nicht erreicht oder Störung
+ */
+async function requestRefresh(cfg) {
     try {
         const body = new URLSearchParams();
         body.append('grant_type', 'refresh_token');
@@ -58,12 +62,39 @@ async function refreshAccessToken(cfg) {
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body: body.toString(),
         });
-        if (res.ok) return await settleRefresh(cfg, await res.json());
+        if (res.ok) {
+            const data = await res.json();
+            return (data && data.access_token && data.refresh_token) ? { data } : null;
+        }
         // Nur eine klare Absage (ungültig, abgelaufen, doppelt verwendet) meldet ab. Ein
         // Serverfehler oder eine Drosselung lässt die Anmeldung stehen.
-        if (res.status === 400 || res.status === 401) return await settleRefresh(cfg, null);
+        if (res.status === 400 || res.status === 401) return { refused: true };
         return null;
     } catch (e) { return null; }
+}
+async function refreshAccessToken(cfg) {
+    const r = await requestRefresh(cfg);
+    if (!r) return null;
+    return settleRefresh(cfg, 'data' in r ? r.data : null);
+}
+
+/**
+ * Sperrt eine Instanz, die gerade nicht aktiv ist, mit ihrem eigenen Schlüssel. Der
+ * Zugang geht nur an die Adresse dieser Instanz und wird nirgends abgelegt; der
+ * erneuerte Schlüssel landet wieder bei ihr.
+ * @param {{serverUrl: string, refreshToken: string}} inst
+ * @return {Promise<boolean>} true: dort ist nichts mehr offen
+ */
+export async function lockInactive(inst) {
+    const cfg = { serverUrl: inst.serverUrl, apiRefreshToken: inst.refreshToken };
+    const r = await requestRefresh(cfg);
+    if (!r) return false;
+    if (!('data' in r)) { await settleRefresh(cfg, null); return true; }   // Anmeldung gilt nicht mehr
+    await settleRefresh(cfg, r.data);
+    try {
+        const res = await fetch(cfg.serverUrl + '/api/vault/extension/lock', { method: 'POST', headers: { 'Authorization': 'Bearer ' + r.data.access_token } });
+        return res.ok || res.status === 401 || res.status === 404;
+    } catch (e) { return false; }
 }
 
 /**
@@ -78,6 +109,10 @@ export async function apiFetch(path, opts = {}) {
     // Inzwischen eine andere Instanz: Die Antwort würde niemandem mehr nützen.
     if ((await getServerUrl()) !== access.serverUrl) return null;
     const headers = Object.assign({}, opts.headers, { 'Authorization': 'Bearer ' + access.token });
+    // Server ab Stand 5 binden die Entsperrung an ein Geheimnis, das nur im Sitzungsspeicher
+    // liegt. Es geht ausschließlich an die Instanz, die es ausgestellt hat.
+    const u = (await session.get(['unlock'])).unlock;
+    if (u && u.secret && u.url === access.serverUrl) headers['X-Vault-Unlock'] = u.secret;
     return fetch(access.serverUrl + path, Object.assign({}, opts, { headers }));
 }
 
@@ -102,7 +137,7 @@ export async function checkStatus() {
         if (data && typeof data.pin_enabled !== 'undefined') await local.set({ lockEnabled: !!data.pin_enabled });
         if (data && data.ok) {
             serverApiVersion = Number(data.api_version || 0);
-            await session.set({ apiVersion: serverApiVersion, appName: String(data.app_name || '') });
+            await session.set({ apiVersion: serverApiVersion, appName: String(data.app_name || '').replace(/\s+/g, ' ').trim().slice(0, 40) });
             await noteInstanceName(data.app_name);
         }
         return data;

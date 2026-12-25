@@ -163,7 +163,8 @@ select.panel-input { cursor: pointer; }
 .lock-body { padding: 30px 24px 26px; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .lock-icon { width: 56px; height: 56px; border-radius: 50%; background: var(--brand-pale); color: var(--brand); display: flex; align-items: center; justify-content: center; margin-bottom: 14px; }
 .lock-title { font-size: 16px; font-weight: 600; }
-.lock-sub { font-size: 12.5px; color: var(--muted); margin: 4px 0 16px; }
+.lock-sub { font-size: 12.5px; color: var(--muted); margin: 4px 0 4px; }
+.lock-host { font-size: 12.5px; font-weight: 600; margin: 0 0 14px; min-height: 16px; overflow-wrap: anywhere; }
 .lock-input { width: 100%; padding: 11px 13px; border: 1px solid transparent; border-radius: 8px; font: inherit; font-size: 16px; text-align: center; letter-spacing: .25em; background: var(--surface); color: var(--ink); }
 .lock-btn { margin-top: 10px; }
 .lock-btn.secondary { background: var(--bg); color: var(--brand); border: 1px solid var(--line-strong); margin-top: 8px; }
@@ -235,7 +236,7 @@ body.standalone { width: auto; min-width: 360px; }
     <div class="panel-body">
         <div class="f">
             <label class="f-lbl" for="neTitle" data-i18n="Titel">Titel</label>
-            <input class="panel-input" id="neTitle" type="text" autocomplete="off" required>
+            <input class="panel-input" id="neTitle" type="text" autocomplete="off" spellcheck="false" required>
         </div>
         <div class="f" id="neTargetBox" style="display:none;">
             <label class="f-lbl" for="neTarget" id="neTargetLbl" data-i18n="Ablegen in">Ablegen in</label>
@@ -248,7 +249,7 @@ body.standalone { width: auto; min-width: 360px; }
         <div class="f">
             <label class="f-lbl" for="nePassword" data-i18n="Passwort">Passwort</label>
             <div class="ne-pass-row">
-                <input class="panel-input" id="nePassword" type="password" autocomplete="new-password">
+                <input class="panel-input" id="nePassword" type="password" autocomplete="new-password" spellcheck="false">
                 <button class="ne-icon-btn" id="btnRevealNewPw" type="button" data-i18n="Zeigen">Zeigen</button>
                 <button class="ne-icon-btn" id="btnGenPw" type="button" title="Sicheres Passwort erzeugen" data-i18n-title="Sicheres Passwort erzeugen" data-i18n="Erzeugen">Erzeugen</button>
             </div>
@@ -293,7 +294,7 @@ body.standalone { width: auto; min-width: 360px; }
         </div>
         <div class="f">
             <label class="f-lbl" for="neNotes" data-i18n="Notizen">Notizen</label>
-            <textarea class="panel-input" id="neNotes" rows="2" style="resize:vertical;"></textarea>
+            <textarea class="panel-input" id="neNotes" rows="2" spellcheck="false" style="resize:vertical;"></textarea>
         </div>
     </div>
     <div class="panel-ft">
@@ -412,6 +413,7 @@ body.standalone { width: auto; min-width: 360px; }
         </div>
         <div class="lock-title" data-i18n="Tresor gesperrt">Tresor gesperrt</div>
         <div class="lock-sub" data-i18n="Mit deinem Tresor-PIN entsperren">Mit deinem Tresor-PIN entsperren</div>
+        <div class="lock-host" id="lockHost"></div>
         <input class="lock-input" id="lockPin" type="password" inputmode="numeric" placeholder="PIN" aria-label="Tresor-PIN" data-i18n-aria-label="Tresor-PIN" autocomplete="off">
         <button class="lock-btn" id="lockSubmit" data-i18n="Entsperren">Entsperren</button>
         <button class="lock-btn secondary" id="lockDevice" style="display:none;" data-i18n="Mit Gerät entsperren">Mit Gerät entsperren</button>

@@ -75,8 +75,16 @@ export const MESSAGES = {
     GET_MATCH_MODE: ext(async msg => ({ ok: true, mode: await getMatchMode(msg.id) })),
     SET_MATCH_MODE: ext(msg => setMatchMode(msg.id, msg.mode)),
     FILL_TAB: ext(async msg => {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        return { result: await fillTab(tab, msg.id, { force: !!msg.force }) };
+        // Das Popup nennt den Tab, dessen Treffer es zeigt. Ausgefüllt wird nur dort, und nur
+        // solange er im Vordergrund ist.
+        let tab = null;
+        if (Number.isInteger(msg.tabId)) {
+            tab = await chrome.tabs.get(msg.tabId).catch(() => null);
+            if (tab && !tab.active) tab = null;
+        } else {
+            [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        }
+        return { result: await fillTab(tab, msg.id, { force: !!msg.force, expectUrl: typeof msg.url === 'string' ? msg.url : '' }) };
     }),
     // Passt der Eintrag zur Seite im Vordergrund – und ist sie verschlüsselt?
     CHECK_FILL: ext(async msg => {
@@ -84,7 +92,8 @@ export const MESSAGES = {
         return { insecure: !!e && await insecureFor(e, msg.url || '') };
     }),
     DEVICE_KEYS: ext(() => apiCall('/api/vault/extension/device-keys')),
-    DEVICE_KEY_BEGIN: ext(() => apiCall('/api/vault/extension/device-keys/register/begin', postOpts(''))),
+    // Server ab Stand 5 verlangen hier die PIN: Ein entsperrter Browser allein soll kein Gerät hinterlegen können.
+    DEVICE_KEY_BEGIN: ext(msg => apiCall('/api/vault/extension/device-keys/register/begin', postOpts(formBody({ pin: String(msg.pin || '').slice(0, 64) })))),
     DEVICE_KEY_COMPLETE: ext(msg => apiCall('/api/vault/extension/device-keys/register/complete', postOpts(formBody(msg.data || {})))),
     DEVICE_KEY_DELETE: ext(msg => apiCall(`/api/vault/extension/device-keys/${msg.id}/delete`, postOpts(''))),
     UNLOCK_DEVICE_BEGIN: ext(() => unlockDeviceBegin()),

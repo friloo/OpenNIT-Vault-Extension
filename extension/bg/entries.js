@@ -156,29 +156,58 @@ export async function fetchPassword(entryId) {
 // Passwort in diesem Browser schon einmal benutzt wurde – ausgefüllt, kopiert,
 // angesehen oder hier gespeichert. Ein Eintrag, den jemand anderes in einen geteilten
 // Ordner gelegt hat, bringt die Erweiterung so nicht dazu, Passwörter herauszugeben.
+// Der Vermerk gilt für die Domains, die der Eintrag beim Benutzen nannte. Hängt später
+// jemand eine andere Adresse an einen geteilten Eintrag, zählt er dort nicht als benutzt.
 const USED_MAX = 5000;
 let usedQueue = Promise.resolve();
-export function markUsed(entryId) {
+const usedDomains = url => Array.from(new Set(VaultUrl.list(url)
+    .map(u => VaultUrl.host(u).replace(/^\*\./, '')).filter(Boolean).map(h => VaultUrl.registrable(h) || h)));
+/** Vermerke der aktiven Instanz: Eintragsnummer → Domains. Der Stand vor 2.10.1 (Liste ohne Domains) zählt nicht mehr. */
+function usedOf(all, inst) {
+    const mine = all[inst];
+    return (mine && typeof mine === 'object' && !Array.isArray(mine)) ? mine : {};
+}
+/**
+ * @param {number|string} entryId
+ * @param {string} [url]  Adresse des Eintrags, wenn sie der Aufrufer schon kennt
+ */
+export function markUsed(entryId, url) {
     const id = String(entryId);
     usedQueue = usedQueue.then(async () => {
         const inst = await activeInstanceId();
         if (!inst || !/^\d+$/.test(id)) return;
+        if (url === undefined) { const e = await entryById(id); url = e ? e.url : ''; }
         const c = await local.get(['usedEntries']);
         const all = (c.usedEntries && typeof c.usedEntries === 'object') ? c.usedEntries : {};
-        const mine = Array.isArray(all[inst]) ? all[inst] : [];
-        if (mine.includes(id)) return;
-        mine.push(id);
-        all[inst] = mine.slice(-USED_MAX);
+        const mine = usedOf(all, inst);
+        const before = Array.isArray(mine[id]) ? mine[id] : [];
+        const domains = Array.from(new Set(before.concat(usedDomains(url)))).slice(-20);
+        if (mine[id] && domains.length === before.length) return;
+        delete mine[id];            // rückt ans Ende: die ältesten fallen zuerst heraus
+        mine[id] = domains;
+        const ids = Object.keys(mine);
+        ids.slice(0, Math.max(0, ids.length - USED_MAX)).forEach(k => { delete mine[k]; });
+        all[inst] = mine;
         await local.set({ usedEntries: all });
     }).catch(() => {});
     return usedQueue;
 }
-/** @return {Promise<boolean>} */
-export async function wasUsed(entryId) {
+/**
+ * Wurde das Passwort des Eintrags in diesem Browser schon benutzt – und zwar für die
+ * Domain dieser Seite?
+ * @param {number|string} entryId
+ * @param {string} [pageHost]  ohne Angabe: für irgendeine Domain
+ * @return {Promise<boolean>}
+ */
+export async function wasUsed(entryId, pageHost) {
     await usedQueue;
     const [c, inst] = await Promise.all([local.get(['usedEntries']), activeInstanceId()]);
     const all = (c.usedEntries && typeof c.usedEntries === 'object') ? c.usedEntries : {};
-    return !!inst && Array.isArray(all[inst]) && all[inst].includes(String(entryId));
+    const domains = inst ? usedOf(all, inst)[String(entryId)] : null;
+    if (!Array.isArray(domains)) return false;
+    if (pageHost === undefined) return true;
+    const h = VaultUrl.host(pageHost);
+    return !!h && domains.includes(VaultUrl.registrable(h) || h);
 }
 /** @return {Promise<{code: string, remaining: number}|null>} */
 export async function fetchTotp(entryId) {
@@ -221,7 +250,9 @@ export async function apiCall(path, opts = {}) {
         if (res.status === 423) { await onServerLocked(); return ERR.locked(); }
         const data = await res.json().catch(() => ({}));
         if (data && data.ok) return data;
-        return { ok: false, error: (data && data.error) || ('HTTP ' + res.status) };
+        const out = { ok: false, error: (data && data.error) || ('HTTP ' + res.status) };
+        if (data && data.pin_required) out.pinRequired = true;
+        return out;
     } catch (e) { return ERR.network(); }
 }
 
@@ -287,7 +318,7 @@ export async function createEntry(fields) {
     appendExtras(body, fields);
     const r = await writeEntry('/api/vault/extension/entries', body.toString());
     // Hier angelegt: Das Passwort kam aus diesem Browser.
-    if (r.ok && r.id != null) await markUsed(r.id);
+    if (r.ok && r.id != null) await markUsed(r.id, String(fields?.url ?? ''));
     return r;
 }
 
@@ -310,7 +341,8 @@ export async function updateEntry(entryId, fields) {
     if (fields?.folder_id !== undefined && fields?.folder_id !== null) body.append('folder_id', String(fields.folder_id));
     appendExtras(body, fields);
     const r = await writeEntry(`/api/vault/extension/entries/${entryId}`, body.toString());
-    if (r.ok && fields?.password) await markUsed(entryId);
+    // Hier gesetzt oder schon hier benutzt: Die Adresse, die dieser Browser gerade schrieb, zählt mit.
+    if (r.ok && (fields?.password || await wasUsed(entryId))) await markUsed(entryId, String(fields?.url ?? ''));
     return r;
 }
 

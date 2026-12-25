@@ -30,13 +30,16 @@ const FORM_NEW   = '<!doctype html><title>Registrierung</title><form><input id="
 const FORM_OTP   = '<!doctype html><title>Zweiter Schritt</title><form><input id="code" autocomplete="one-time-code" inputmode="numeric"></form>';
 const FORM_USER  = '<!doctype html><title>Erster Schritt</title><form><input id="user" name="username" autocomplete="username"></form>';
 // Schalter, mit denen der Testserver ausfällt
-const fail = { lock: false, token: false };
+const fail = { lock: false, token: false, unlockDrop: false, oldApi: false };
+// Server ab Stand 5: Die Entsperrung gilt nur mit dem Geheimnis, das er dabei ausgibt.
+let secret = '', secretNo = 0;
+const issued = {};
 const pageFrame  = () => `<!doctype html><title>Portal</title><h1>Portal</h1><iframe id="f" src="http://sso.test:${port}/login" width="420" height="220"></iframe>`;
 
 const site = host => `http://${host}:${port}`;
 function entries() {
     return [
-        { id: 1, title: 'Testportal Admin', username: 'admin@firma.de', notes: 'nur für den Tresor', url: site('portal.test'), has_totp: false, can_write: true, favorite: false, field_count: 1, passkey_count: 0, expires_at: '2027-03-31 00:00:00', has_favicon: false },
+        { id: 1, title: 'Testportal Admin', username: 'admin@firma.de', notes: 'nur für den Tresor', url: site('portal.test'), has_totp: false, can_write: true, favorite: false, field_count: 1, passkey_count: 1, expires_at: '2027-03-31 00:00:00', has_favicon: false },
         { id: 2, title: 'Testportal Benutzer', username: 'max@firma.de', url: site('portal.test'), has_totp: true, can_write: true, field_count: 0, passkey_count: 0, has_favicon: false },
         { id: 3, title: 'Anderes System', username: 'root', url: 'https://example.org', can_write: true, field_count: 0, passkey_count: 0, has_favicon: false },
         { id: 4, title: 'Anmeldedienst', username: 'sso@firma.de', url: site('sso.test'), has_totp: true, can_write: true, field_count: 0, passkey_count: 0, has_favicon: false },
@@ -63,13 +66,26 @@ const server = http.createServer((q, r) => {
             return r.end(FORM_LOGIN);
         }
         const p = u.pathname.replace('/api/vault/extension', '');
-        calls.push({ m: q.method, p, body });
+        calls.push({ m: q.method, p, body, h: q.headers.host, u: q.headers['x-vault-unlock'] || '' });
         if (p === '/oauth/revoke') return json({ ok: true });
         if (p === '/oauth/token') return fail.token ? json({ error: 'bad gateway' }, 502) : json({ access_token: 'acc', refresh_token: 'ref2', expires_in: 600, refresh_expires_in: 86400 });
-        if (p === '/status') return json({ ok: true, user: 'Max Mustermann', app_name: 'Testinstanz', api_version: 4, device_keys: 0, pin_enabled: true });
-        if (p === '/unlock') { unlocked = true; return json({ ok: true }); }
-        if (p === '/lock') { if (fail.lock) return json({ error: 'nicht erreichbar' }, 503); unlocked = false; return json({ ok: true }); }
-        if (!unlocked) return json({ error: 'locked' }, 423);
+        if (p === '/status') return json({ ok: true, user: 'Max Mustermann', app_name: 'Testinstanz', api_version: fail.oldApi ? 4 : 5, device_keys: 0, pin_enabled: true });
+        // unlockDrop: Die Anfrage kommt an, die Antwort geht verloren.
+        if (p === '/unlock') {
+            unlocked = true;
+            secret = !fail.oldApi && new URLSearchParams(body).get('session_bound') === '1' ? 'geheim-' + (++secretNo) + '-abcdefghijklmnopqrstuvwxyz' : '';
+            if (secret) issued[secret] = q.headers.host;
+            if (fail.unlockDrop) return q.socket.destroy();
+            return json(secret ? { ok: true, unlock_secret: secret } : { ok: true });
+        }
+        if (p === '/lock') { if (fail.lock) return json({ error: 'nicht erreichbar' }, 503); unlocked = false; secret = ''; return json({ ok: true }); }
+        if (!unlocked || (secret && q.headers['x-vault-unlock'] !== secret)) return json({ error: 'locked' }, 423);
+        if (p === '/device-keys') return json({ ok: true, keys: [] });
+        if (p === '/device-keys/register/begin') {
+            const pin = new URLSearchParams(body).get('pin') || '';
+            if (!pin) return json({ ok: false, pin_required: true, error: 'PIN erforderlich.' }, 400);
+            return json({ ok: false, error: 'PIN falsch.', lock_secs: 0 }, 401);
+        }
         if (p === '/entries' && q.method === 'GET') return json({ ok: true, entries: entries() });
         if (p === '/entries/health') return json({ ok: true, entries: {} });
         if (p === '/targets') return json({ ok: true, personal: { folders: [] }, teams: [] });
@@ -541,7 +557,7 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     await ext.bringToFront();
     await ext.reload();
     await ext.waitForSelector('#showBadge');
-    ok('Serverstand wird gemeldet', await until(async () => /Stand 4 – alle Funktionen/.test(await ext.textContent('#serverCompat'))));
+    ok('Serverstand wird gemeldet', await until(async () => /Stand 5 – alle Funktionen/.test(await ext.textContent('#serverCompat'))));
     await ext.uncheck('#showBadge');
     ok('Zähler abschaltbar', await badgeIs(''));
     await ext.check('#showBadge');
@@ -708,7 +724,7 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     fail.lock = true;
     const lockTry = await send({ type: 'LOCK_NOW' });
     const pendMark = await localGet(['lockPending']);
-    ok('Sperren ohne erreichbaren Server: hier gesperrt, Vermerk für später', lockTry.server === false && pendMark.lockPending === api && (await send({ type: 'GET_LOCK' })).unlocked === false, { lockTry, pendMark });
+    ok('Sperren ohne erreichbaren Server: hier gesperrt, Vermerk für später', lockTry.server === false && typeof (pendMark.lockPending || {})[api] === 'number' && (await send({ type: 'GET_LOCK' })).unlocked === false, { lockTry, pendMark });
     fail.lock = false;
     const locks1 = lockCalls();
     await send({ type: 'CHECK_STATUS' });
@@ -815,6 +831,160 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     const ub = await until(() => vaultFrame(updS, 'save'), 8000, 300);
     ok('Für einen hier benutzten Eintrag wird verglichen und das Aktualisieren angeboten', wasCompared(2) && !!ub && /aktualisieren/i.test(await rootText(ub) || ''), ub ? await rootText(ub) : null);
     await updS.close();
+
+    // Der Vermerk „hier benutzt" gilt für die Domain, die der Eintrag beim Benutzen nannte
+    const usedNow = await localGet(['usedEntries', 'activeInstance']);
+    const usedMine = (usedNow.usedEntries || {})[usedNow.activeInstance] || {};
+    ok('Der Benutzt-Vermerk nennt die Domain des Eintrags', Array.isArray(usedMine['2']) && usedMine['2'].includes('portal.test'), usedMine);
+    // Hängt später jemand eine andere Adresse an den Eintrag, zählt er dort nicht als benutzt
+    await ext.evaluate(inst => chrome.storage.local.get(['usedEntries']).then(c => { c.usedEntries[inst]['2'] = ['woanders.test']; return chrome.storage.local.set({ usedEntries: c.usedEntries }); }), usedNow.activeInstance);
+    await ext.evaluate(() => chrome.storage.session.remove(['captureTimes']));
+    const checks2 = () => calls.filter(c => c.p === '/entries/2/password/check').length;
+    const checksBefore = checks2();
+    const updT = watch(await ctx.newPage());
+    await updT.goto(site('portal.test') + '/login');
+    await updT.bringToFront();
+    await updT.fill('#user', 'max@firma.de');
+    await updT.fill('#pw', 'ganz-neu-3');
+    await updT.press('#pw', 'Enter');
+    await sleep(2500);
+    ok('Für eine andere Domain als beim Benutzen wird nicht verglichen', checks2() === checksBefore && !(await vaultFrame(updT, 'save')));
+    await updT.close();
+
+    // Kontextmenü: Eingefügt wird nur, wo der Eintrag zur Adresse des Rahmens passt – auch
+    // wenn das Menü noch von der Seite davor stammt.
+    const workerOfExt = async () => { await send({ type: 'GET_LOCK' }); return until(() => ctx.serviceWorkers().find(w => w.url() === EXT + 'background.js')); };
+    const tabIdOf = async page => (await workerOfExt()).evaluate(url => chrome.tabs.query({}).then(ts => (ts.find(x => x.url === url && x.active) || {}).id), page.url());
+    const menuClick = async (page, itemId, extra) => (await workerOfExt()).evaluate(async a => {
+        const tab = (await chrome.tabs.query({})).find(x => x.url === a.url && x.active);
+        /** @type {any} */ (chrome.contextMenus.onClicked).dispatch(Object.assign({ menuItemId: a.itemId, frameId: 0, pageUrl: a.url, editable: true }, a.extra || {}), tab);
+        return !!tab;
+    }, { url: page.url(), itemId, extra });
+    const pwCalls = id => calls.filter(c => c.p === `/entries/${id}/password`).length;
+    const cm = watch(await ctx.newPage());
+    await cm.goto(site('portal.test') + '/login');
+    await cm.bringToFront();
+    await cm.focus('#pw');
+    const mc1 = await menuClick(cm, 'onv-e-1-pass');
+    ok('Kontextmenü fügt auf der passenden Seite ein', mc1 && await until(async () => (await cm.inputValue('#pw')) === 'pw-1'), await cm.inputValue('#pw'));
+    await cm.goto(site('fremd.test') + '/login');
+    await cm.focus('#pw');
+    const pwBefore1 = pwCalls(1);
+    await menuClick(cm, 'onv-e-1-pass');
+    await sleep(800);
+    ok('Kontextmenü fügt auf einer fremden Seite nichts ein', (await cm.inputValue('#pw')) === '' && pwCalls(1) === pwBefore1);
+    await cm.goto(site('portal.test') + '/rahmen');
+    await menuClick(cm, 'onv-e-1-pass', { frameId: 7, frameUrl: site('sso.test') + '/login' });
+    await sleep(800);
+    ok('Kontextmenü fügt in einen fremden Rahmen nichts ein', pwCalls(1) === pwBefore1);
+    await cm.goto(site('sicher.test') + '/login');
+    await cm.focus('#pw');
+    const pwBefore5 = pwCalls(5);
+    await menuClick(cm, 'onv-e-5-pass');
+    await sleep(800);
+    ok('Kontextmenü fügt auf einer unverschlüsselten Seite zu einem https-Eintrag nichts ein', (await cm.inputValue('#pw')) === '' && pwCalls(5) === pwBefore5);
+    for (const pg of ctx.pages()) { if (pg.url().startsWith(EXT + 'popup.html')) await pg.close().catch(() => {}); }
+
+    // Ausfüllen aus dem Popup: nur in den Tab, den das Popup nennt, und nur solange er vorn ist
+    await cm.goto(site('portal.test') + '/login');
+    await cm.bringToFront();
+    const cmId = await tabIdOf(cm);
+    const fillA = await send({ type: 'FILL_TAB', id: 1, tabId: cmId });
+    ok('Popup füllt in den Tab, den es nennt', fillA.result === 'ok' && (await cm.inputValue('#pw')) === 'pw-1', fillA);
+    const fillB = await send({ type: 'FILL_TAB', id: 3, tabId: cmId, force: true, url: 'https://example.org/' });
+    ok('Eine bestätigte Warnung gilt nicht für eine andere Seite', fillB.result === 'mismatch', fillB);
+    await ext.bringToFront();
+    const fillC = await send({ type: 'FILL_TAB', id: 1, tabId: cmId });
+    ok('In einen Tab im Hintergrund wird nicht ausgefüllt', fillC.result === 'unavailable', fillC);
+    await cm.close();
+
+    // Geht die Antwort beim Entsperren verloren, ist der Server offen und hier steht „gesperrt":
+    // Es wird beim Server nachgesperrt.
+    await send({ type: 'LOCK_NOW' });
+    fail.unlockDrop = true;
+    const lost = await send({ type: 'DO_UNLOCK', pin: '1234' });
+    fail.unlockDrop = false;
+    const lostMark = (await localGet(['lockPending'])).lockPending || {};
+    const locks5 = lockCalls();
+    await send({ type: 'CHECK_STATUS' });
+    ok('Verlorene Antwort beim Entsperren: beim Server wird nachgesperrt', lost.ok === false && typeof lostMark[api] === 'number'
+        && await until(async () => lockCalls() > locks5 && !(await localGet(['lockPending'])).lockPending), { lost, lostMark });
+
+    // Scheitert die Sperre beim Verlassen einer Instanz, wird sie nachgeholt, auch während eine
+    // andere aktiv ist – mit dem Schlüssel der verlassenen Instanz und nur bei ihrer Adresse.
+    await send({ type: 'DO_UNLOCK', pin: '1234' });
+    const hostA = new URL(api).host;
+    fail.lock = true;
+    const addB = await send({ type: 'INSTANCE_SET_URL', serverUrl: apiB });
+    fail.lock = false;
+    const pendA = (await localGet(['lockPending'])).lockPending || {};
+    const keyA = (((await localGet(['instances'])).instances || []).find(i => i.serverUrl === api) || {}).refreshToken;
+    const mark5 = calls.length;
+    await send({ type: 'CHECK_STATUS' });
+    const lockedA = await until(async () => calls.slice(mark5).some(c => c.p === '/lock' && c.h === hostA) && !(await localGet(['lockPending'])).lockPending);
+    const since5 = calls.slice(mark5);
+    ok('Sperre einer verlassenen Instanz wird nachgeholt, während eine andere aktiv ist', addB.ok === true && typeof pendA[api] === 'number' && !!lockedA
+        && since5.some(c => c.p === '/oauth/token' && c.h === hostA && !!keyA && new URLSearchParams(c.body).get('refresh_token') === keyA)
+        && !since5.some(c => c.h !== hostA && (c.p === '/lock' || c.p === '/oauth/token')), { addB, pendA, keyA, since5 });
+    await send({ type: 'INSTANCE_REMOVE', id: addB.id });
+    await send({ type: 'CHECK_STATUS' });
+    await send({ type: 'DO_UNLOCK', pin: '1234' });
+
+    // Server ab Stand 5: Die Entsperrung gilt nur zusammen mit einem Geheimnis, das allein im
+    // Sitzungsspeicher liegt. Kopierte Schlüssel von der Festplatte öffnen den Tresor dann nicht.
+    const sessGet = keys => ext.evaluate(k => chrome.storage.session.get(k), keys);
+    const un = (await sessGet(['unlock'])).unlock || {};
+    const mark6 = calls.length;
+    await send({ type: 'CLEAR_CACHE' });
+    const bound = await send({ type: 'GET_ENTRIES' });
+    const since6 = calls.slice(mark6);
+    ok('Entsperrung an die Sitzung gebunden: Jeder Aufruf trägt das Geheimnis', /^[A-Za-z0-9_-]{20,}$/.test(un.secret || '') && un.url === api
+        && Array.isArray(bound.entries) && bound.entries.length > 0 && since6.some(c => c.p === '/entries') && since6.every(c => c.u === un.secret), { un, since6 });
+    await ext.evaluate(() => chrome.storage.session.get(['unlock']).then(x => { const u = Object.assign({}, x.unlock); delete u.secret; return chrome.storage.session.set({ unlock: u }); }));
+    await send({ type: 'CLEAR_CACHE' });
+    await send({ type: 'GET_ENTRIES' });
+    ok('Ohne das Geheimnis gilt die Entsperrung am Server nicht: Die Erweiterung zeigt gesperrt', await until(async () => (await send({ type: 'GET_LOCK' })).unlocked === false));
+    ok('Das Geheimnis geht nur an die Instanz, die es ausgestellt hat', Object.keys(issued).length > 2 && calls.some(c => c.h !== hostA && c.p === '/status')
+        && calls.every(c => !c.u || issued[c.u] === c.h), calls.filter(c => c.u && issued[c.u] !== c.h));
+
+    // Gerät registrieren: Die PIN gehört dazu. Ein entsperrter Browser allein reicht nicht.
+    await send({ type: 'LOCK_NOW' });
+    await send({ type: 'DO_UNLOCK', pin: '1234' });
+    await ext.bringToFront();
+    await ext.reload();
+    await ext.waitForSelector('#btnDeviceRegister', { state: 'visible' });
+    const pinRowShown = await until(() => ext.isVisible('#deviceKeyPinRow'));
+    const beginCalls = () => calls.filter(c => c.p === '/device-keys/register/begin');
+    const begin0 = beginCalls().length;
+    await ext.click('#btnDeviceRegister');
+    ok('Gerät registrieren: Ohne PIN geht keine Anfrage an den Server', pinRowShown && await until(async () => /PIN eingeben/.test(await ext.textContent('#deviceKeyMsg'))) && beginCalls().length === begin0);
+    await ext.fill('#deviceKeyPin', '0000');
+    await ext.click('#btnDeviceRegister');
+    ok('Gerät registrieren: Die PIN geht mit, eine falsche wird abgelehnt und das Feld geleert', await until(async () => /PIN falsch/.test(await ext.textContent('#deviceKeyMsg')))
+        && new URLSearchParams((beginCalls().pop() || {}).body).get('pin') === '0000' && (await ext.inputValue('#deviceKeyPin')) === '', beginCalls().slice(-1));
+
+    // Älterer Server (Stand 4): kein Geheimnis, keine PIN-Abfrage, alles Übrige wie bisher.
+    await send({ type: 'LOCK_NOW' });
+    fail.oldApi = true;
+    await send({ type: 'CHECK_STATUS' });
+    await send({ type: 'DO_UNLOCK', pin: '1234' });
+    const unOld = (await sessGet(['unlock'])).unlock || {};
+    const mark7 = calls.length;
+    await send({ type: 'CLEAR_CACHE' });
+    const oldEntries = await send({ type: 'GET_ENTRIES' });
+    ok('Älterer Server: Entsperren und Abrufen ohne Geheimnis wie bisher', !unOld.secret && Array.isArray(oldEntries.entries) && oldEntries.entries.length > 0
+        && calls.slice(mark7).every(c => !c.u), { unOld });
+    await ext.reload();
+    await ext.waitForSelector('#btnDeviceRegister', { state: 'visible' });
+    ok('Älterer Server: Die Einstellungen nennen, was ohne Update fehlt, und fragen keine PIN ab', await until(async () => /Stand 4, benötigt 5/.test(await ext.textContent('#serverCompat')))
+        && !(await ext.isVisible('#deviceKeyPinRow')), await ext.textContent('#serverCompat'));
+    await send({ type: 'LOCK_NOW' });
+    fail.oldApi = false;
+    await send({ type: 'CHECK_STATUS' });
+    await ext.reload();
+    await ext.waitForSelector('#showBadge');
+    await send({ type: 'DO_UNLOCK', pin: '1234' });
+
     await ext.bringToFront();
     await send({ type: 'LOCK_NOW' });
 

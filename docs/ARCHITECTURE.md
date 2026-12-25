@@ -131,7 +131,16 @@ Inhaltsskript            Hintergrunddienst                    Rahmen der Erweite
 - **Speichern-Angebot.** Nur ein echtes Absenden (Klick, Eingabetaste, `submit`) merkt eine Anmeldung vor.
   Je Host bewertet der Hintergrunddienst höchstens acht neue Anmeldungen in zehn Minuten. Ob das getippte
   Passwort dem gespeicherten entspricht, fragt er nur für Einträge, deren Passwort in diesem Browser schon
-  benutzt wurde (`usedEntries`): Für den Vergleich geht das getippte Passwort an den Server.
+  benutzt wurde (`usedEntries`): Für den Vergleich geht das getippte Passwort an den Server. Der Vermerk
+  gilt für die Domains, die der Eintrag beim Benutzen nannte. Hängt später jemand eine andere Adresse an
+  einen geteilten Eintrag, zählt er dort nicht als benutzt.
+- **Kontextmenü.** Das Menü wird für die Seite im Vordergrund gebaut, schon mit der neuen Adresse und nicht
+  erst nach dem Laden. Beim Klick prüft der Hintergrunddienst noch einmal: Eingefügt wird nur, wenn der
+  Eintrag zur Adresse des Rahmens mit dem Feld passt und die Seite nicht unverschlüsselt ist. Sonst öffnet
+  sich das Popup.
+- **Ausfüllen aus dem Popup.** Das Popup nennt den Tab, dessen Treffer es zeigt. Ausgefüllt wird nur dort,
+  nur solange er im Vordergrund ist, und nur in das Dokument, das geprüft wurde. Eine bestätigte Warnung
+  gilt für die Adresse, für die sie erschien.
 
 Ausgefüllt wird in jedem Fall nur ein Eintrag, der zur Adresse des bestellenden Rahmens gehört.
 
@@ -172,7 +181,9 @@ Passkeys.
   derselben registrierbaren Domain fragen, nie für eine öffentliche Endung, und nur über `https` oder vom
   eigenen Rechner. Eine IP-Adresse steht nur für sich.
 
-Die Liste der Endungen liegt im Paket und wird mit `npm run psl` aus dem npm-Paket `psl` neu erzeugt.
+Die Liste der Endungen liegt im Paket. Vor einer Version wird sie aus der aktuellen Liste neu erzeugt:
+`curl -o psl.dat https://publicsuffix.org/list/public_suffix_list.dat`, dann `node tools/update_psl.js psl.dat`.
+Ohne Datei nimmt das Werkzeug das npm-Paket `psl`, das nur selten neu erscheint.
 
 ## Mehrere Instanzen
 
@@ -216,7 +227,8 @@ entsperren, Eintrag geschrieben, Einstellung umgeschaltet). Gesperrt oder abgesc
 
 Alle Endpunkte unter `/api/vault/extension/` mit `Authorization: Bearer <token>`:
 
-- `GET  /status` – zusätzlich `api_version` (Stand der Schnittstelle; neue Funktionen ab 2. Die Erweiterung kennt Stand 4, OpenNIT liefert derzeit Stand 3; was Stand 4 braucht, blendet die Erweiterung bis dahin aus)
+- `GET  /status` – zusätzlich `api_version` (Stand der Schnittstelle; neue Funktionen ab 2. Die Erweiterung kennt
+  Stand 5; was ein älterer Server nicht kann, blendet sie aus und nennt es in den Einstellungen)
 - `GET  /entries` – Liste (Titel, Benutzer, URL, Notizen, `has_totp`, `favicon_domain`, `has_favicon`, `can_write`,
   `folder_id`/`folder_name`, `expires_at`, `updated_at`, `field_count`, `passkey_count`)
 - `GET  /entries/health` – je Eintrag `weak` / `reused` (serverseitig bewertet, keine Passwörter in der Antwort)
@@ -225,7 +237,7 @@ Alle Endpunkte unter `/api/vault/extension/` mit `Authorization: Bearer <token>`
 - `POST /entries/{id}/password/check` – stimmt ein Passwort mit dem gespeicherten überein? (nur `match`, kein Klartext)
 - `POST /entries/{id}/favorite` – Favorit umschalten; `GET /entries` liefert `favorite` und `last_used_at` (Server ≥ 3)
 - `GET /device-keys` · `POST /device-keys/register/begin|complete` · `POST /device-keys/{id}/delete` – Geräteschlüssel
-  für das Entsperren (Registrieren nur entsperrt); `POST /unlock/device/begin` · `POST /unlock/device` – Entsperren per
+  für das Entsperren (Registrieren nur entsperrt, ab Server 5 zusätzlich mit `pin` in `register/begin`); `POST /unlock/device/begin` · `POST /unlock/device` – Entsperren per
   Signatur, gleiches Fenster wie beim PIN
 - `GET  /passkeys?rp_id=` · `POST /passkeys` · `POST /passkeys/{id}/assert` · `POST /passkeys/{id}/delete` · `GET /entries/{id}/passkeys`
   – Passkeys: Der Server erzeugt das Schlüsselpaar und signiert (`authData || clientDataHash`, ES256, Zähler 0,
@@ -244,6 +256,9 @@ Alle Endpunkte unter `/api/vault/extension/` mit `Authorization: Bearer <token>`
 - `POST /entries/{id}/restore` – Eintrag aus dem Papierkorb zurückholen (Server ≥ 4)
 - `GET  /status` – Token gültig? + `pin_enabled` / `pin_lock_secs`
 - `POST /unlock` – Tresor-PIN verifizieren + serverseitiges Entsperr-Fenster für den Token setzen
+  Ab Server 5 mit `session_bound=1` (auch bei `/unlock/device`): Die Antwort trägt `unlock_secret`. Der Server
+  merkt sich nur dessen Hash und lässt die Entsperrung allein mit der Kopfzeile `X-Vault-Unlock` gelten. Die
+  Erweiterung hält das Geheimnis im Sitzungsspeicher und schickt es nur an die Instanz, die es ausgestellt hat.
 - `POST /lock` – Token sofort wieder sperren (Entsperr-Fenster zurücksetzen)
 - `GET  /oauth/authorize` · `POST /oauth/authorize` – SSO-Anmeldung/Zustimmung (Session, PKCE)
 - `POST /oauth/token` – Authorization-Code- bzw. Refresh-Grant (öffentlich, PKCE) → Access/Refresh
@@ -279,6 +294,14 @@ Dialog des Browsers; jeder Dialog bietet „Browser verwenden" an. Registrierung
 an einem bestehenden oder neuen Eintrag ab; `excludeCredentials` mit einem Tresor-Passkey ergibt
 `InvalidStateError`.
 
+Liegt im Tresor kein einziger Passkey, fragt die Erweiterung den Server gar nicht erst – er erfährt dann
+nicht, welche Seite nach einem Passkey fragt. Gibt es Passkeys, geht die Relying Party der Seite an den
+Server, weil nur er weiß, zu welcher ein Passkey gehört.
+
+Anmeldung an einer Instanz: Nennt die Antwort des Servers ihren Aussteller (`iss`, RFC 9207), muss es die
+Adresse sein, bei der die Anmeldung begann. Sonst könnte eine Instanz die Zustimmung auf eine andere
+umlenken und deren Autorisierungscode einsammeln.
+
 ## Sperre (am Server erzwungen)
 
 Ist für den Nutzer ein **Tresor-PIN** aktiv, liefern die Server-Endpunkte für Einträge/Passwort/TOTP
@@ -292,8 +315,22 @@ Damit das Fenster am Server nicht länger offen bleibt, als der Nutzer annimmt (
 
 - Einmal je Browsersitzung sperrt die Erweiterung beim Server, wenn sie selbst keine Entsperrung kennt.
   Das schließt das Serverfenster nach einem Neustart des Browsers.
-- Erreicht eine Sperre den Server nicht, bleibt ein Vermerk (`lockPending`). Sie wird beim Start, bei der
-  nächsten Statusabfrage und per Wecker nachgeholt; das Popup sagt, dass der Server nicht erreichbar war.
+- Vor jeder Sperre steht ein Vermerk je Adresse (`lockPending`); er fällt weg, wenn der Server bestätigt.
+  Erreicht die Sperre ihn nicht oder endet der Hintergrunddienst mittendrin, wird sie beim Start, bei der
+  nächsten Statusabfrage und per Wecker nachgeholt, längstens zwölf Stunden. Das gilt auch für eine Instanz,
+  die inzwischen nicht mehr aktiv ist: Sie wird mit ihrem eigenen Schlüssel bei ihrer eigenen Adresse
+  gesperrt. Das Popup sagt, dass der Server nicht erreichbar war.
+- Geht beim Entsperren die Antwort verloren, kann der Server offen sein, obwohl die Erweiterung „gesperrt"
+  zeigt. Auch dann steht ein Vermerk, und es wird nachgesperrt.
+- „Bis der Browser geschlossen wird" endet auch mit dem letzten Fenster, wenn der Browser im Hintergrund
+  weiterläuft.
+- Ab Server-Stand 5 ist die Entsperrung an ein Geheimnis gebunden, das nur im Sitzungsspeicher liegt. Mit
+  dem Schließen des Browsers ist es weg; Schlüssel, die jemand von der Festplatte kopiert, öffnen den Tresor
+  dann nicht, auch wenn das Fenster am Server noch läuft.
+- Ab Server-Stand 5 verlangt das Registrieren eines Geräteschlüssels die PIN. Ein entsperrter Browser allein
+  reicht nicht, um ein fremdes Gerät zu hinterlegen.
+- Ein offenes Popup verwirft, was es geladen hat, sobald die Entsperrung endet, und zeigt die Sperrseite.
+  Die Sperrseite nennt die Adresse des Servers, an den die PIN geht.
 - Läuft die Zeit ab, zieht ein Wecker den Stand nach: Zähler, Kontextmenü und Zwischenspeicher werden geleert.
 - Ziele, Zustandsprüfung und Symbole der Einträge gibt der Hintergrunddienst nur entsperrt heraus.
 
@@ -321,10 +358,18 @@ gibt bei Bedarf ein anderes Chromium vor.
 
 ## Veröffentlichung
 
-Ein Versions-Tag (`v2.10.0`) startet `.github/workflows/release.yml`: Tests, Paket (`build.sh`),
-Store-Bilder (`tools/make_store_images.js`) und eine Veröffentlichung auf GitHub mit beiden Dateien und
-dem Abschnitt der Version aus `CHANGELOG.md`. Tag, Manifest und Änderungsprotokoll müssen dieselbe Version
-nennen, sonst bricht der Lauf ab. Der Upload in den Store bleibt ein Handgriff.
+Ein Versions-Tag (`v2.10.0`) startet `.github/workflows/release.yml`. Der Ablauf hat drei getrennte
+Schritte, damit fremder Code das Paket nicht anfassen kann:
+
+- **Paket:** packt den unveränderten Stand des Tags mit `build.sh`, ohne npm und ohne Downloads, und
+  schreibt die Prüfsumme in die Notizen. Der Tag muss auf `main` liegen; Tag, Manifest und
+  Änderungsprotokoll müssen dieselbe Version nennen.
+- **Prüfen:** installiert die Abhängigkeiten, lässt die Tests laufen und erzeugt die Store-Bilder
+  (`tools/make_store_images.js`).
+- **Ablegen:** hat als einziger Schritt Schreibrecht, führt nichts aus dem Repository aus und legt Paket,
+  Bilder und Notizen als Veröffentlichung auf GitHub ab.
+
+Der Upload in den Store bleibt ein Handgriff.
 
 ## Sicherheitsprinzipien
 

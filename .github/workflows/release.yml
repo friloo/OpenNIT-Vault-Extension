@@ -3,24 +3,63 @@ name: Veröffentlichung
 # Ein Versions-Tag (v2.10.0) baut das Paket für den Store, erzeugt die Store-Bilder
 # und legt beides mit den Notizen aus CHANGELOG.md als Veröffentlichung auf GitHub ab.
 # Der Upload in den Chrome Web Store bleibt ein bewusster Handgriff.
+#
+# Drei getrennte Schritte, damit fremder Code das Paket nicht anfassen kann:
+#   paket    packt den unveränderten Stand des Tags – ohne npm, ohne Downloads.
+#   pruefen  installiert die Abhängigkeiten, testet und erzeugt die Store-Bilder.
+#   ablegen  hat als einziger Schreibrecht und führt nichts aus dem Repository aus.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  TAG: ${{ github.ref_name }}
+
 jobs:
-  release:
-    name: Paket bauen und veröffentlichen
+  paket:
+    name: Paket bauen
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Veröffentlicht wird nur, was auf main liegt.
+      - name: Tag liegt auf main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      # Tag, Manifest und Änderungsprotokoll müssen dieselbe Version nennen.
+      - name: Notizen aus dem Änderungsprotokoll
+        run: |
+          mkdir -p out
+          node tools/release_notes.js "${TAG#v}" > out/notes.md
+
+      - name: Paket für den Store
+        run: |
+          bash build.sh
+          cp "dist/opennit-vault-${TAG#v}.zip" out/
+          sum="$(cd out && sha256sum "opennit-vault-${TAG#v}.zip")"
+          printf '\n\n**Prüfsumme (SHA-256)**\n\n```\n%s\n```\n' "$sum" >> out/notes.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paket
+          path: out/
+          if-no-files-found: error
+
+  pruefen:
+    name: Prüfen und Store-Bilder
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -31,28 +70,41 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-
-      # Tag, Manifest und Änderungsprotokoll müssen dieselbe Version nennen.
-      - name: Notizen aus dem Änderungsprotokoll
-        run: node tools/release_notes.js "${TAG#v}" > "$RUNNER_TEMP/notes.md"
-
       - run: npm test
-
-      - name: Paket für den Store
-        run: bash build.sh
 
       - name: Store-Bilder
         run: |
+          mkdir -p out
           STORE_OUT="$RUNNER_TEMP/store" node tools/make_store_images.js
-          ( cd "$RUNNER_TEMP/store" && zip -r -X "$GITHUB_WORKSPACE/dist/opennit-vault-${TAG#v}-store-bilder.zip" . >/dev/null )
+          ( cd "$RUNNER_TEMP/store" && zip -r -X "$GITHUB_WORKSPACE/out/opennit-vault-${TAG#v}-store-bilder.zip" . >/dev/null )
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-bilder
+          path: out/
+          if-no-files-found: error
+
+  ablegen:
+    name: Veröffentlichung anlegen
+    needs: [paket, pruefen]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
 
       - name: Veröffentlichung anlegen
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           gh release create "$TAG" \
-            "dist/opennit-vault-${TAG#v}.zip" \
-            "dist/opennit-vault-${TAG#v}-store-bilder.zip" \
+            "out/opennit-vault-${TAG#v}.zip" \
+            "out/opennit-vault-${TAG#v}-store-bilder.zip" \
             --title "OpenNIT Vault ${TAG#v}" \
-            --notes-file "$RUNNER_TEMP/notes.md" \
+            --notes-file out/notes.md \
             --verify-tag
