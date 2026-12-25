@@ -1,12 +1,24 @@
-'use strict';
+/*
+ * OpenNIT Vault – Einstellungen
+ */
+import { initI18n, locale, t, translateDom, onLangChange } from './lib/i18n.js';
 
+// Diese Seite handelt beim Laden (Anmeldung, Entsperren). In einem Rahmen hat sie nichts verloren.
+if (window.top !== window) throw new Error('framed');
+
+/** @return {any} */
 function $(id) { return document.getElementById(id); }
+function send(msg) { return new Promise(r => chrome.runtime.sendMessage(msg, x => r(chrome.runtime.lastError ? null : x))); }
 
-document.addEventListener('DOMContentLoaded', () => {
+await initI18n();
+translateDom();
+onLangChange(() => location.reload());
+
+{
     const a = $('shortcutLink');
     if (a) a.addEventListener('click', e => { e.preventDefault(); chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }); });
-    if (navigator.platform && /mac/i.test(navigator.platform) && $('shortcutKey')) $('shortcutKey').textContent = '⌘ + Umschalt + L';
-});
+    if (navigator.platform && /mac/i.test(navigator.platform) && $('shortcutKey')) $('shortcutKey').textContent = t('⌘ + Umschalt + L');
+}
 
 // Vom Popup zur Anmeldung hierher geschickt (Ersteinrichtung)?
 const autoLogin = new URLSearchParams(location.search).get('login') === '1';
@@ -24,14 +36,19 @@ chrome.storage.local.get(['serverUrl'], cfg => {
 // Serveradresse hat einen eigenen Knopf, weil sie getippt wird.
 function flashSaved(id) {
     const el = $(id);
-    el.innerHTML = '<span class="save-ok">Gespeichert</span>';
+    el.innerHTML = '<span class="save-ok">' + esc(t('Gespeichert')) + '</span>';
     clearTimeout(el._t);
     el._t = setTimeout(() => { el.textContent = ''; }, 2000);
 }
-chrome.storage.local.get(['showBadge'], cfg => { $('showBadge').checked = cfg.showBadge !== false; });
+chrome.storage.local.get(['showBadge', 'lang'], cfg => {
+    $('showBadge').checked = cfg.showBadge !== false;
+    $('lang').value = cfg.lang === 'de' || cfg.lang === 'en' ? cfg.lang : 'auto';
+});
 $('showBadge').addEventListener('change', () => {
     chrome.storage.local.set({ showBadge: $('showBadge').checked }, () => flashSaved('savedViewMsg'));
 });
+// Die Sprache gilt sofort: Diese Seite lädt neu, Popup und Hinweise beim nächsten Öffnen.
+$('lang').addEventListener('change', () => { chrome.storage.local.set({ lang: $('lang').value }); });
 
 chrome.storage.local.get(['lockDuration', 'clipClear', 'totpAutoCopy'], cfg => {
     $('lockDuration').value     = (cfg.lockDuration && cfg.lockDuration !== 'off') ? cfg.lockDuration : '15';
@@ -65,31 +82,28 @@ function isSecureServerUrl(url) {
 
 $('btnSave').addEventListener('click', () => {
     const url = $('serverUrl').value.trim().replace(/\/$/, '');
-    if (!url) { showStatus('Server-URL darf nicht leer sein.', false); return; }
+    if (!url) { showStatus(esc(t('Server-URL darf nicht leer sein.')), false); return; }
     if (!isSecureServerUrl(url)) {
-        showStatus('Bitte eine <strong>https://</strong>-Adresse verwenden (nur localhost darf http:// sein). Sonst würden Zugangsdaten und Passwörter unverschlüsselt übertragen.', false);
+        showStatus(t('Bitte eine <strong>https://</strong>-Adresse verwenden (nur localhost darf http:// sein). Sonst würden Zugangsdaten und Passwörter unverschlüsselt übertragen.'), false);
         return;
     }
 
-    chrome.storage.local.get(['serverUrl'], async old => {
-        // Die Anmeldung gilt für genau einen Server. Bei einer anderen Adresse wird sie
-        // verworfen – sonst gingen die Zugangsschlüssel des alten Servers an den neuen.
-        const changed = !!old.serverUrl && old.serverUrl !== url;
-        if (changed) await dropLogin();
-        chrome.storage.local.set({ serverUrl: url }, () => {
-            chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' });
-            $('savedMsg').innerHTML = '<span class="save-ok">' + (changed ? 'Gespeichert. Bitte neu anmelden.' : 'Gespeichert') + '</span>';
-            setTimeout(() => { $('savedMsg').textContent = ''; }, changed ? 5000 : 2000);
-            if (changed) { reflectAuthState(); $('headerStatus').style.display = 'none'; }
-        });
+    // Die Anmeldung gilt für genau einen Server. Eine andere Adresse ist eine andere
+    // Instanz mit eigener Anmeldung; die Zugangsschlüssel der bisherigen gehen nie dorthin.
+    // Beim Hinzufügen kommt eine Instanz dazu, sonst ändert sich die Adresse der aktiven.
+    send({ type: 'INSTANCE_SET_URL', serverUrl: url, replace: !addingInstance }).then(async r => {
+        if (!r || !r.ok) { showStatus(esc((r && r.error) || t('Speichern fehlgeschlagen.')), false); return; }
+        const st = await send({ type: 'INSTANCES' });
+        const inst = st && st.ok ? st.list.find(i => i.id === st.active) : null;
+        const needLogin = !inst || !inst.loggedIn;
+        setAdding(false);
+        $('savedMsg').innerHTML = '<span class="save-ok">' + esc(r.changed && needLogin ? t('Gespeichert. Bitte neu anmelden.') : t('Gespeichert')) + '</span>';
+        setTimeout(() => { $('savedMsg').textContent = ''; }, r.changed ? 5000 : 2000);
+        if (r.changed) refreshConnection();
     });
 });
 
 // ── SSO-Anmeldung (OAuth 2.0 + PKCE via chrome.identity) ────────────────────
-function b64url(bytes) {
-    let s = btoa(String.fromCharCode.apply(null, new Uint8Array(bytes)));
-    return s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
 function randB64(len) { const a = new Uint8Array(len); crypto.getRandomValues(a); return b64url(a); }
 async function pkceChallenge(verifier) {
     const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
@@ -102,18 +116,12 @@ function ssoMsg(msg, ok) {
                       : ('<span class="note bad">' + esc(msg) + '</span>');
     if (ok) setTimeout(() => { el.innerHTML = ''; }, 3000);
 }
-function ssoSet(area, obj) { return new Promise(r => chrome.storage[area].set(obj, r)); }
-function ssoRemove(area, keys) { return new Promise(r => chrome.storage[area].remove(keys, r)); }
-async function dropLogin() {
-    await ssoRemove('local', ['apiRefreshToken', 'apiRefreshExpiresAt']);
-    await ssoRemove('session', ['accessToken', 'accessExpiresAt', 'unlock']);
-}
 
 async function loginWithSso() {
     const url = $('serverUrl').value.trim().replace(/\/$/, '');
-    if (!url) { ssoMsg('Bitte zuerst die Server-URL eingeben.', false); return; }
-    if (!isSecureServerUrl(url)) { ssoMsg('Bitte eine https://-Adresse verwenden.', false); return; }
-    if (!chrome.identity || !chrome.identity.launchWebAuthFlow) { ssoMsg('Anmeldung wird von diesem Browser nicht unterstützt.', false); return; }
+    if (!url) { ssoMsg(t('Bitte zuerst die Server-URL eingeben.'), false); return; }
+    if (!isSecureServerUrl(url)) { ssoMsg(t('Bitte eine https://-Adresse verwenden.'), false); return; }
+    if (!chrome.identity || !chrome.identity.launchWebAuthFlow) { ssoMsg(t('Anmeldung wird von diesem Browser nicht unterstützt.'), false); return; }
 
     const verifier    = randB64(48);
     const challenge   = await pkceChallenge(verifier);
@@ -125,64 +133,109 @@ async function loginWithSso() {
     }).toString();
 
     $('btnSso').disabled = true;
-    ssoMsg('Anmeldung läuft…', null);
-    console.log('[OpenNIT Vault] Auth-URL:', authUrl, '| redirect_uri:', redirectUri);
+    ssoMsg(t('Anmeldung läuft…'), null);
     chrome.identity.launchWebAuthFlow({ url: authUrl, interactive: true }, async (redirect) => {
         $('btnSso').disabled = false;
-        const le = chrome.runtime.lastError ? (chrome.runtime.lastError.message || 'unbekannt') : null;
-        console.log('[OpenNIT Vault] launchWebAuthFlow zurück:', { lastError: le, redirect: redirect || null });
+        const le = chrome.runtime.lastError ? (chrome.runtime.lastError.message || t('unbekannt')) : null;
         if (le || !redirect) {
-            ssoMsg('Anmeldung abgebrochen' + (le ? ' – ' + le : ' (keine Rückmeldung)') + '.', false);
+            ssoMsg(le ? t('Anmeldung abgebrochen – {reason}.', { reason: le }) : t('Anmeldung abgebrochen (keine Rückmeldung).'), false);
             return;
         }
         let params;
-        try { params = new URL(redirect).searchParams; } catch { ssoMsg('Ungültige Antwort.', false); return; }
-        if (params.get('error')) { ssoMsg('Abgelehnt (' + params.get('error') + ').', false); return; }
-        if (params.get('state') !== state) { ssoMsg('Sicherheitsprüfung fehlgeschlagen (state).', false); return; }
+        try { params = new URL(redirect).searchParams; } catch { ssoMsg(t('Ungültige Antwort.'), false); return; }
+        if (params.get('error')) { ssoMsg(t('Abgelehnt ({reason}).', { reason: params.get('error') }), false); return; }
+        if (params.get('state') !== state) { ssoMsg(t('Sicherheitsprüfung fehlgeschlagen (state).'), false); return; }
         const code = params.get('code');
-        if (!code) { ssoMsg('Kein Autorisierungscode erhalten.', false); return; }
+        if (!code) { ssoMsg(t('Kein Autorisierungscode erhalten.'), false); return; }
         try {
             const body = new URLSearchParams({ grant_type: 'authorization_code', code: code, code_verifier: verifier, redirect_uri: redirectUri });
             const res = await fetch(url + '/api/vault/extension/oauth/token', {
                 method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString(),
             });
             const data = await res.json().catch(() => ({}));
-            if (!res.ok || !data.access_token) { ssoMsg('Token konnte nicht ausgestellt werden.', false); return; }
-            await ssoSet('local', { serverUrl: url, apiRefreshToken: data.refresh_token, apiRefreshExpiresAt: Date.now() + (data.refresh_expires_in || 0) * 1000 });
-            await ssoSet('session', { accessToken: data.access_token, accessExpiresAt: Date.now() + (data.expires_in || 0) * 1000 });
-            chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' });
-            ssoMsg('Angemeldet.', true);
+            if (!res.ok || !data.access_token) { ssoMsg(t('Token konnte nicht ausgestellt werden.'), false); return; }
+            // Der Hintergrunddienst legt die Schlüssel ab und macht diese Instanz zur aktiven.
+            const stored = await send({ type: 'INSTANCE_LOGIN', serverUrl: url, tokens: data });
+            if (!stored || !stored.ok) { ssoMsg((stored && stored.error) || t('Anmeldung konnte nicht gespeichert werden.'), false); return; }
+            setAdding(false);
+            ssoMsg(t('Angemeldet.'), true);
             if (autoLogin) $('loginDone').style.display = 'block';
-            reflectAuthState();
-            loadConnStatus();
-        } catch (e) { ssoMsg('Verbindungsfehler: ' + e.message, false); }
+            refreshConnection();
+        } catch (e) { ssoMsg(t('Verbindungsfehler: {msg}', { msg: e.message }), false); }
     });
 }
 
 async function logoutSso() {
     // Widerrufen wird beim Server der Anmeldung – nicht bei dem, was gerade im Feld steht.
-    const cfg = await new Promise(r => chrome.storage.local.get(['apiRefreshToken', 'serverUrl'], r));
-    const url = String(cfg.serverUrl || '').replace(/\/$/, '');
-    if (url && isSecureServerUrl(url) && cfg.apiRefreshToken) {
-        try {
-            const b = new URLSearchParams({ token: cfg.apiRefreshToken });
-            await fetch(url + '/api/vault/extension/oauth/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: b.toString() });
-        } catch (e) { /* ignore */ }
-    }
-    await dropLogin();
-    chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' });
-    reflectAuthState();
-    ssoMsg('Abgemeldet.', true);
-    $('headerStatus').style.display = 'none';
+    await send({ type: 'INSTANCE_LOGOUT' });
+    ssoMsg(t('Abgemeldet.'), true);
+    refreshConnection();
 }
 
 function reflectAuthState() {
     chrome.storage.local.get(['apiRefreshToken'], cfg => {
-        const sso = !!cfg.apiRefreshToken;
+        const sso = !!cfg.apiRefreshToken && !addingInstance;
         $('btnLogout').style.display = sso ? '' : 'none';
-        $('btnSso').lastChild.textContent = sso ? ' Neu anmelden' : ' Mit OpenNIT anmelden';
+        $('btnSso').textContent = sso ? t('Neu anmelden') : t('Mit OpenNIT anmelden');
     });
 }
+
+// ── Mehrere Instanzen ───────────────────────────────────────────────────────
+// Aktiv ist immer genau eine; ihre Adresse steht im Feld oben. Jede Instanz hat ihre
+// eigene Anmeldung. Beim Wechsel wird die bisherige gesperrt.
+let addingInstance = false;
+function setAdding(on) {
+    addingInstance = on;
+    $('btnSave').textContent = on ? t('Instanz hinzufügen') : t('Adresse speichern');
+    $('btnCancelAdd').style.display = on ? '' : 'none';
+    $('btnAddInstance').style.display = on ? 'none' : '';
+    reflectAuthState();
+}
+async function renderInstances() {
+    const st = await send({ type: 'INSTANCES' });
+    const host = $('instanceList');
+    host.innerHTML = '';
+    const list = st && st.ok ? st.list : [];
+    $('instanceGroup').style.display = list.length ? '' : 'none';
+    list.forEach(i => {
+        const row = document.createElement('div');
+        row.className = 'device-row';
+        row.dataset.id = i.id;
+        const active = i.id === st.active;
+        row.innerHTML = '<span class="d-name">' + esc(i.name || i.serverUrl) + (i.name ? ' <span class="d-used">' + esc(i.serverUrl) + '</span>' : '') + '</span>'
+            + '<span class="d-used">' + esc(active ? t('Aktiv') : i.loggedIn ? t('Angemeldet') : t('Nicht angemeldet')) + '</span>';
+        if (!active) {
+            const sw = document.createElement('button');
+            sw.className = 'btn btn-xs'; sw.type = 'button'; sw.dataset.act = 'switch';
+            sw.textContent = t('Wechseln');
+            sw.addEventListener('click', async () => { await send({ type: 'INSTANCE_SWITCH', id: i.id }); setAdding(false); refreshConnection(); });
+            row.appendChild(sw);
+        }
+        const rm = document.createElement('button');
+        rm.className = 'btn btn-xs'; rm.type = 'button'; rm.dataset.act = 'remove';
+        rm.textContent = t('Entfernen');
+        rm.addEventListener('click', async () => {
+            if (!confirm(t('Instanz „{name}" entfernen? Die Anmeldung dort wird widerrufen.', { name: i.name || i.serverUrl }))) return;
+            await send({ type: 'INSTANCE_REMOVE', id: i.id });
+            refreshConnection();
+        });
+        row.appendChild(rm);
+        host.appendChild(row);
+    });
+}
+// Nach jeder Änderung an Adresse, Anmeldung oder aktiver Instanz: alles neu lesen.
+async function refreshConnection() {
+    const cfg = await chrome.storage.local.get(['serverUrl']);
+    if (!addingInstance) $('serverUrl').value = cfg.serverUrl || '';
+    $('headerStatus').style.display = 'none';
+    $('serverCompat').style.display = 'none';
+    $('deviceKeyGroup').style.display = 'none';
+    reflectAuthState();
+    loadConnStatus();
+    renderInstances();
+}
+$('btnAddInstance').addEventListener('click', () => { setAdding(true); $('serverUrl').value = ''; $('serverUrl').focus(); });
+$('btnCancelAdd').addEventListener('click', () => { setAdding(false); refreshConnection(); });
 
 // Verbindungsstatus über den Background (nutzt den SSO-Access-Token)
 function loadConnStatus() {
@@ -209,10 +262,9 @@ function fromB64url(s) {
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     return out;
 }
-function send(msg) { return new Promise(r => chrome.runtime.sendMessage(msg, x => r(chrome.runtime.lastError ? null : x))); }
 function deviceLabel() {
     const ua = navigator.userAgent;
-    const os = /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'Gerät';
+    const os = /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : t('Gerät');
     const br = /Edg\//.test(ua) ? 'Edge' : /Vivaldi/.test(ua) ? 'Vivaldi' : /Brave/.test(ua) ? 'Brave' : 'Chrome';
     return os + ' · ' + br;
 }
@@ -224,10 +276,10 @@ function initDeviceKeys(available, pinEnabled) {
     const msg = $('deviceKeyMsg');
     if (!pinEnabled) {
         msg.className = 'note warn';
-        msg.textContent = 'Es ist kein Tresor-PIN aktiv – ohne PIN gibt es keine Sperre, die ein Gerät aufheben könnte.';
+        msg.textContent = t('Es ist kein Tresor-PIN aktiv – ohne PIN gibt es keine Sperre, die ein Gerät aufheben könnte.');
     }
     loadDeviceKeys();
-    $('btnDeviceRegister').addEventListener('click', registerDeviceKey);
+    $('btnDeviceRegister').onclick = registerDeviceKey;
 }
 async function loadDeviceKeys() {
     const host = $('deviceKeyList');
@@ -238,17 +290,17 @@ async function loadDeviceKeys() {
         const row = document.createElement('div');
         row.className = 'device-row';
         const usedAt = k.last_used_at ? new Date(String(k.last_used_at).replace(' ', 'T')) : null;
-        const used = usedAt && !isNaN(usedAt.getTime()) ? 'zuletzt ' + usedAt.toLocaleDateString('de-DE') : 'noch nicht verwendet';
+        const used = usedAt && !isNaN(usedAt.getTime()) ? t('zuletzt {date}', { date: usedAt.toLocaleDateString(locale()) }) : t('noch nicht verwendet');
         row.innerHTML = '<span class="d-name">' + esc(k.label) + '</span><span class="d-used">' + esc(used) + '</span>'
-            + '<button class="btn btn-xs" type="button">Entfernen</button>';
+            + '<button class="btn btn-xs" type="button">' + esc(t('Entfernen')) + '</button>';
         row.querySelector('button').addEventListener('click', async () => {
-            if (!confirm('Gerät „' + k.label + '" entfernen?')) return;
+            if (!confirm(t('Gerät „{name}" entfernen?', { name: k.label }))) return;
             const d = await send({ type: 'DEVICE_KEY_DELETE', id: k.id });
-            if (d && d.ok) loadDeviceKeys(); else $('deviceKeyMsg').textContent = (d && d.error) || 'Entfernen fehlgeschlagen.';
+            if (d && d.ok) loadDeviceKeys(); else $('deviceKeyMsg').textContent = (d && d.error) || t('Entfernen fehlgeschlagen.');
         });
         host.appendChild(row);
     });
-    if (!host.children.length) host.innerHTML = '<div class="device-row"><span class="d-used">Noch kein Gerät registriert.</span></div>';
+    if (!host.children.length) host.innerHTML = '<div class="device-row"><span class="d-used">' + esc(t('Noch kein Gerät registriert.')) + '</span></div>';
 }
 async function registerDeviceKey() {
     const msg = $('deviceKeyMsg');
@@ -259,7 +311,7 @@ async function registerDeviceKey() {
     const begin = await send({ type: 'DEVICE_KEY_BEGIN' });
     if (!begin || !begin.ok) {
         msg.className = 'note warn';
-        msg.textContent = begin && begin.locked ? 'Tresor gesperrt – bitte zuerst im Popup mit dem PIN entsperren.' : ((begin && begin.error) || 'Keine Verbindung zum Server.');
+        msg.textContent = begin && begin.locked ? t('Tresor gesperrt – bitte zuerst im Popup mit dem PIN entsperren.') : ((begin && begin.error) || t('Keine Verbindung zum Server.'));
         btn.disabled = false;
         return;
     }
@@ -276,8 +328,8 @@ async function registerDeviceKey() {
         } });
     } catch (e) {
         msg.className = 'note warn';
-        msg.textContent = e && e.name === 'InvalidStateError' ? 'Dieses Gerät ist bereits registriert.'
-            : e && e.name === 'NotAllowedError' ? 'Abgebrochen oder nicht bestätigt.' : ('Fehler: ' + (e && e.message || e));
+        msg.textContent = e && e.name === 'InvalidStateError' ? t('Dieses Gerät ist bereits registriert.')
+            : e && e.name === 'NotAllowedError' ? t('Abgebrochen oder nicht bestätigt.') : t('Fehler: {msg}', { msg: String(e && e.message || e) });
         btn.disabled = false;
         return;
     }
@@ -288,8 +340,8 @@ async function registerDeviceKey() {
         label: deviceLabel(),
     } });
     btn.disabled = false;
-    if (r && r.ok) { msg.className = 'note ok'; msg.textContent = 'Gerät registriert.'; loadDeviceKeys(); }
-    else { msg.className = 'note warn'; msg.textContent = (r && r.error) || 'Registrierung fehlgeschlagen.'; }
+    if (r && r.ok) { msg.className = 'note ok'; msg.textContent = t('Gerät registriert.'); loadDeviceKeys(); }
+    else { msg.className = 'note warn'; msg.textContent = (r && r.error) || t('Registrierung fehlgeschlagen.'); }
 }
 
 // Der Server nennt den Stand seiner Schnittstelle. Fehlt er oder ist er zu
@@ -301,23 +353,21 @@ function showServerCompat(v) {
     el.style.display = 'block';
     if (v >= REQUIRED_API) {
         el.className = 'note ok';
-        el.textContent = 'Server-Schnittstelle Stand ' + v + ' – alle Funktionen verfügbar.';
+        el.textContent = t('Server-Schnittstelle Stand {v} – alle Funktionen verfügbar.', { v });
         return;
     }
     el.className = 'note warn';
-    el.textContent = 'Server-Schnittstelle zu alt (Stand ' + v + ', benötigt ' + REQUIRED_API + '). Ohne Server-Update fehlen: '
-        + (v >= 3 ? 'Löschen rückgängig machen sowie Ablaufdatum und Zusatzfelder bearbeiten.'
-         : v >= 2 ? 'Favoriten, „zuletzt verwendet", das Entsperren mit dem Gerät, Löschen rückgängig machen sowie '
-                    + 'Ablaufdatum und Zusatzfelder bearbeiten.'
-                  : 'Team-/Ordnerwahl beim Anlegen, Zusatzfelder, Passwort-Gesundheit, „Passwort aktualisieren?", Passkeys, '
-                    + 'Favoriten, das Entsperren mit dem Gerät und Löschen rückgängig machen. Ein eingetragenes 2FA-Secret '
-                    + 'wird von älteren Servern verworfen.');
+    const list = v >= 3 ? t('Löschen rückgängig machen sowie Ablaufdatum und Zusatzfelder bearbeiten.')
+        : v >= 2 ? t('Favoriten, „zuletzt verwendet", das Entsperren mit dem Gerät, Löschen rückgängig machen sowie Ablaufdatum und Zusatzfelder bearbeiten.')
+        : t('Team-/Ordnerwahl beim Anlegen, Zusatzfelder, Passwort-Gesundheit, „Passwort aktualisieren?", Passkeys, Favoriten, das Entsperren mit dem Gerät und Löschen rückgängig machen. Ein eingetragenes 2FA-Secret wird von älteren Servern verworfen.');
+    el.textContent = t('Server-Schnittstelle zu alt (Stand {v}, benötigt {need}). Ohne Server-Update fehlen: {list}', { v, need: REQUIRED_API, list });
 }
 
 $('btnSso').addEventListener('click', loginWithSso);
 $('btnLogout').addEventListener('click', logoutSso);
 reflectAuthState();
 loadConnStatus();
+renderInstances();
 
 function showStatus(msg, ok) {
     const el = $('statusMsg');

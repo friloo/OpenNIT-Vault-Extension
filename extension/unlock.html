@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
-<title>OpenNIT Vault – Entsperren</title>
+<title data-i18n="OpenNIT Vault – Entsperren">OpenNIT Vault – Entsperren</title>
 <link rel="stylesheet" href="theme.css">
 <style>
     body { background: var(--page); display: flex; align-items: center; justify-content: center; min-height: 100vh; }
@@ -23,11 +23,11 @@
 <body>
 <main class="card">
     <div class="logo"><span class="w"><img src="logo.png" alt="OpenNIT"></span><span class="v">Vault</span></div>
-    <h1>Mit dem Gerät entsperren</h1>
-    <p id="hint">Bestätige mit Windows Hello, Touch ID oder deinem Sicherheitsschlüssel.</p>
-    <button id="btnGo">Jetzt bestätigen</button>
+    <h1 data-i18n="Mit dem Gerät entsperren">Mit dem Gerät entsperren</h1>
+    <p id="hint" data-i18n="Bestätige mit Windows Hello, Touch ID oder deinem Sicherheitsschlüssel.">Bestätige mit Windows Hello, Touch ID oder deinem Sicherheitsschlüssel.</p>
+    <button id="btnGo" data-i18n="Jetzt bestätigen">Jetzt bestätigen</button>
     <div class="msg" id="msg" role="status"></div>
 </main>
-<script src="unlock.js"></script>
+<script type="module" src="unlock.js"></script>
 </body>
 </html>

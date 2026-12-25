@@ -1,13 +1,26 @@
 {
   "name": "opennit-vault-extension",
   "private": true,
-  "description": "Tests für die Browser-Erweiterung OpenNIT Vault",
+  "description": "Browser-Erweiterung OpenNIT Vault: Tests und Werkzeuge",
   "scripts": {
     "test": "node tests/run.js",
+    "test:unit": "node tests/unit.test.mjs",
     "test:popup": "node tests/popup.test.js",
-    "test:extension": "node tests/extension.test.js"
+    "test:extension": "node tests/extension.test.js",
+    "test:live": "node tests/live.test.js",
+    "lint": "eslint .",
+    "typecheck": "tsc -p jsconfig.json",
+    "psl": "node tools/update_psl.js",
+    "build": "bash build.sh",
+    "store-images": "node tools/make_store_images.js"
   },
   "devDependencies": {
-    "playwright": "1.63.0"
+    "@eslint/js": "9.39.5",
+    "@types/chrome": "0.3.10",
+    "eslint": "9.39.5",
+    "globals": "17.15.1",
+    "playwright": "1.63.0",
+    "psl": "1.15.0",
+    "typescript": "7.1.2"
   }
 }

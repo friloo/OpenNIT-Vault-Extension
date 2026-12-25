@@ -29,7 +29,7 @@ var VaultGen = (function () {
      * @return {string}
      */
     function generate(len, symbols) {
-        len = Math.max(8, Math.min(128, parseInt(len, 10) || 20));
+        len = Math.max(8, Math.min(128, parseInt(String(len), 10) || 20));
         const sets = symbols ? SETS.concat(SYMBOLS) : SETS.slice();
         const all  = sets.join('');
         // Je Satz ein Zeichen garantieren, den Rest frei ziehen …

@@ -5,11 +5,10 @@ Aufruf (Pillow nötig):
 
 Die beiden Vorlagen liegen in OpenNIT unter public/assets/img/. Geschrieben werden
 icon16/32/48/128.png (Bildmarke auf weißer Kachel, damit sie auch auf dunklen
-Browserleisten erkennbar bleibt), logo.png und mark.png für die Erweiterungsseiten
-sowie brand.js mit beiden Bildern als kleine Daten-URLs für die Elemente auf der
-Webseite.
+Browserleisten erkennbar bleibt) sowie logo.png und mark.png für die Seiten der
+Erweiterung und ihre Elemente auf der Webseite.
 """
-import base64, io, sys
+import sys
 from PIL import Image, ImageDraw
 SRC_MARK, SRC_WORD, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 mark = Image.open(SRC_MARK).convert('RGBA')
@@ -42,17 +41,4 @@ def fit_h(img, h):
 fit_h(word, 104).save(f'{OUT}/logo.png', optimize=True)
 fit_h(mark, 96).save(f'{OUT}/mark.png', optimize=True)
 
-def data_url(img):
-    b = io.BytesIO(); img.save(b, 'PNG', optimize=True)
-    return 'data:image/png;base64,' + base64.b64encode(b.getvalue()).decode()
-small_mark, small_word = fit_h(mark, 44), fit_h(word, 48)
-js = ("'use strict';\n\n/*\n * OpenNIT Vault – Marke für die Elemente auf der Webseite\n *\n"
-      " * Bildmarke und Schriftzug von OpenNIT als kleine Daten-URLs. Inhaltsskripte\n"
-      " * können Dateien der Erweiterung nur über web_accessible_resources laden, was\n"
-      " * die Erweiterung für jede Seite erkennbar machte – deshalb liegen die beiden\n"
-      " * Bilder hier im Skript.\n */\n"
-      f"var VaultBrand = {{\n    mark: '{data_url(small_mark)}',\n    markW: {small_mark.width // 2}, markH: {small_mark.height // 2},\n"
-      f"    wordmark: '{data_url(small_word)}',\n    wordW: {small_word.width // 3}, wordH: {small_word.height // 3},\n}};\n"
-      "if (typeof self !== 'undefined') self.VaultBrand = VaultBrand;\n")
-open(f'{OUT}/brand.js', 'w').write(js)
-print('mark', mark.size, 'word', word.size, 'brand.js', len(js))
+print('mark', mark.size, 'word', word.size)

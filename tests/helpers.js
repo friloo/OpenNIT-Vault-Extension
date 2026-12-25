@@ -8,6 +8,7 @@
  */
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
+const http = require('http');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -54,15 +55,21 @@ function checks(title) {
  * `--host-resolver-rules` legt alle Namen unter `.test` auf den eigenen Rechner,
  * damit die Tests mit mehreren echten Hostnamen arbeiten können.
  *
+ * Die Oberfläche des Browsers ist Deutsch, damit die Erweiterung mit der Einstellung
+ * „Wie der Browser" deutsch erscheint – unabhängig davon, wie der Rechner eingestellt
+ * ist. Unter Linux bestimmt das die Umgebung (LANGUAGE), sonst der Schalter --lang.
+ *
+ * @param {{args?: string[], lang?: string}} [opts]  weitere Schalter für Chromium, Sprache des Browsers
  * @return {Promise<{browser, ctx, extId:string, EXT:string, debugPort:string, close:Function}>}
  */
-async function launchExtension() {
+async function launchExtension(opts) {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'onv-test-'));
+    const lang = (opts && opts.lang) || 'de';
     const proc = spawn(chromiumPath(), [
         '--headless=new', '--no-sandbox', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
         `--disable-extensions-except=${EXT_DIR}`, `--load-extension=${EXT_DIR}`,
-        '--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1', '--no-first-run', 'about:blank',
-    ], { stdio: ['ignore', 'pipe', 'pipe'] });
+        '--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1', '--no-first-run', `--lang=${lang}`,
+    ].concat((opts && opts.args) || [], ['about:blank']), { stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { LANGUAGE: lang }) });
     const ws = await new Promise((res, rej) => {
         let buf = '';
         proc.stderr.on('data', d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) res(m[1]); });
@@ -149,4 +156,40 @@ async function stopWorker(b, extPage) {
     return !!gone;
 }
 
-module.exports = { chromium, chromiumPath, EXT_DIR, sleep, until, checks, launchExtension, contentWorld, stopWorker };
+/**
+ * Liefert einen Ordner über einen lokalen Webserver aus. Die Seiten der Erweiterung
+ * laden ihre Skripte als Module; das geht nicht von einer Datei-Adresse aus.
+ * @param {string} dir
+ * @return {Promise<{url: string, close: () => void}>}
+ */
+function serveDir(dir) {
+    const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.json': 'application/json' };
+    const server = http.createServer((q, r) => {
+        const rel = decodeURIComponent(new URL(q.url, 'http://x').pathname).replace(/^\/+/, '');
+        const file = path.join(dir, rel);
+        if (!file.startsWith(dir + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { r.writeHead(404); r.end(); return; }
+        r.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
+        r.end(fs.readFileSync(file));
+    });
+    return new Promise(res => server.listen(0, '127.0.0.1', () => res({ url: 'http://127.0.0.1:' + server.address().port + '/', close: () => server.close() })));
+}
+
+/**
+ * Rahmen der Erweiterung auf einer Seite (Vorschlagsliste, Hinweis, Dialog, Meldung).
+ * Die Seite selbst kommt nicht hinein – genau das wird geprüft. Die Tests lesen und
+ * klicken deshalb im Rahmen, wie es ein Mensch mit Augen und Maus täte.
+ * @param page  Seite (Playwright)
+ * @param {string} kind  list | save | passkey-get | passkey-create | passkey-locked | toast
+ * @param [parent]  nur Rahmen direkt unter diesem Rahmen
+ */
+async function vaultFrame(page, kind, parent) {
+    for (const f of page.frames()) {
+        if (!/^chrome-extension:\/\/[^/]+\/inpage\.html/.test(f.url())) continue;
+        if (parent && f.parentFrame() !== parent) continue;
+        const k = await f.evaluate(() => document.body && document.body.dataset.kind).catch(() => null);
+        if (k === kind) return f;
+    }
+    return null;
+}
+
+module.exports = { chromium, chromiumPath, EXT_DIR, sleep, until, checks, launchExtension, contentWorld, stopWorker, serveDir, vaultFrame };
