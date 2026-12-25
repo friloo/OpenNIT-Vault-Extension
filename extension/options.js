@@ -1,7 +1,7 @@
 /*
  * OpenNIT Vault – Einstellungen
  */
-import { initI18n, t, translateDom, onLangChange } from './lib/i18n.js';
+import { initI18n, locale, t, translateDom, onLangChange } from './lib/i18n.js';
 
 /** @return {any} */
 function $(id) { return document.getElementById(id); }
@@ -33,7 +33,7 @@ chrome.storage.local.get(['serverUrl'], cfg => {
 // Serveradresse hat einen eigenen Knopf, weil sie getippt wird.
 function flashSaved(id) {
     const el = $(id);
-    el.innerHTML = '<span class="save-ok">Gespeichert</span>';
+    el.innerHTML = '<span class="save-ok">' + esc(t('Gespeichert')) + '</span>';
     clearTimeout(el._t);
     el._t = setTimeout(() => { el.textContent = ''; }, 2000);
 }
@@ -79,9 +79,9 @@ function isSecureServerUrl(url) {
 
 $('btnSave').addEventListener('click', () => {
     const url = $('serverUrl').value.trim().replace(/\/$/, '');
-    if (!url) { showStatus('Server-URL darf nicht leer sein.', false); return; }
+    if (!url) { showStatus(esc(t('Server-URL darf nicht leer sein.')), false); return; }
     if (!isSecureServerUrl(url)) {
-        showStatus('Bitte eine <strong>https://</strong>-Adresse verwenden (nur localhost darf http:// sein). Sonst würden Zugangsdaten und Passwörter unverschlüsselt übertragen.', false);
+        showStatus(t('Bitte eine <strong>https://</strong>-Adresse verwenden (nur localhost darf http:// sein). Sonst würden Zugangsdaten und Passwörter unverschlüsselt übertragen.'), false);
         return;
     }
 
@@ -116,9 +116,9 @@ function ssoMsg(msg, ok) {
 
 async function loginWithSso() {
     const url = $('serverUrl').value.trim().replace(/\/$/, '');
-    if (!url) { ssoMsg('Bitte zuerst die Server-URL eingeben.', false); return; }
-    if (!isSecureServerUrl(url)) { ssoMsg('Bitte eine https://-Adresse verwenden.', false); return; }
-    if (!chrome.identity || !chrome.identity.launchWebAuthFlow) { ssoMsg('Anmeldung wird von diesem Browser nicht unterstützt.', false); return; }
+    if (!url) { ssoMsg(t('Bitte zuerst die Server-URL eingeben.'), false); return; }
+    if (!isSecureServerUrl(url)) { ssoMsg(t('Bitte eine https://-Adresse verwenden.'), false); return; }
+    if (!chrome.identity || !chrome.identity.launchWebAuthFlow) { ssoMsg(t('Anmeldung wird von diesem Browser nicht unterstützt.'), false); return; }
 
     const verifier    = randB64(48);
     const challenge   = await pkceChallenge(verifier);
@@ -130,42 +130,42 @@ async function loginWithSso() {
     }).toString();
 
     $('btnSso').disabled = true;
-    ssoMsg('Anmeldung läuft…', null);
+    ssoMsg(t('Anmeldung läuft…'), null);
     chrome.identity.launchWebAuthFlow({ url: authUrl, interactive: true }, async (redirect) => {
         $('btnSso').disabled = false;
-        const le = chrome.runtime.lastError ? (chrome.runtime.lastError.message || 'unbekannt') : null;
+        const le = chrome.runtime.lastError ? (chrome.runtime.lastError.message || t('unbekannt')) : null;
         if (le || !redirect) {
-            ssoMsg('Anmeldung abgebrochen' + (le ? ' – ' + le : ' (keine Rückmeldung)') + '.', false);
+            ssoMsg(le ? t('Anmeldung abgebrochen – {reason}.', { reason: le }) : t('Anmeldung abgebrochen (keine Rückmeldung).'), false);
             return;
         }
         let params;
-        try { params = new URL(redirect).searchParams; } catch { ssoMsg('Ungültige Antwort.', false); return; }
-        if (params.get('error')) { ssoMsg('Abgelehnt (' + params.get('error') + ').', false); return; }
-        if (params.get('state') !== state) { ssoMsg('Sicherheitsprüfung fehlgeschlagen (state).', false); return; }
+        try { params = new URL(redirect).searchParams; } catch { ssoMsg(t('Ungültige Antwort.'), false); return; }
+        if (params.get('error')) { ssoMsg(t('Abgelehnt ({reason}).', { reason: params.get('error') }), false); return; }
+        if (params.get('state') !== state) { ssoMsg(t('Sicherheitsprüfung fehlgeschlagen (state).'), false); return; }
         const code = params.get('code');
-        if (!code) { ssoMsg('Kein Autorisierungscode erhalten.', false); return; }
+        if (!code) { ssoMsg(t('Kein Autorisierungscode erhalten.'), false); return; }
         try {
             const body = new URLSearchParams({ grant_type: 'authorization_code', code: code, code_verifier: verifier, redirect_uri: redirectUri });
             const res = await fetch(url + '/api/vault/extension/oauth/token', {
                 method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString(),
             });
             const data = await res.json().catch(() => ({}));
-            if (!res.ok || !data.access_token) { ssoMsg('Token konnte nicht ausgestellt werden.', false); return; }
+            if (!res.ok || !data.access_token) { ssoMsg(t('Token konnte nicht ausgestellt werden.'), false); return; }
             // Der Hintergrunddienst legt die Schlüssel ab und macht diese Instanz zur aktiven.
             const stored = await send({ type: 'INSTANCE_LOGIN', serverUrl: url, tokens: data });
-            if (!stored || !stored.ok) { ssoMsg((stored && stored.error) || 'Anmeldung konnte nicht gespeichert werden.', false); return; }
+            if (!stored || !stored.ok) { ssoMsg((stored && stored.error) || t('Anmeldung konnte nicht gespeichert werden.'), false); return; }
             setAdding(false);
-            ssoMsg('Angemeldet.', true);
+            ssoMsg(t('Angemeldet.'), true);
             if (autoLogin) $('loginDone').style.display = 'block';
             refreshConnection();
-        } catch (e) { ssoMsg('Verbindungsfehler: ' + e.message, false); }
+        } catch (e) { ssoMsg(t('Verbindungsfehler: {msg}', { msg: e.message }), false); }
     });
 }
 
 async function logoutSso() {
     // Widerrufen wird beim Server der Anmeldung – nicht bei dem, was gerade im Feld steht.
     await send({ type: 'INSTANCE_LOGOUT' });
-    ssoMsg('Abgemeldet.', true);
+    ssoMsg(t('Abgemeldet.'), true);
     refreshConnection();
 }
 
@@ -261,7 +261,7 @@ function fromB64url(s) {
 }
 function deviceLabel() {
     const ua = navigator.userAgent;
-    const os = /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'Gerät';
+    const os = /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : t('Gerät');
     const br = /Edg\//.test(ua) ? 'Edge' : /Vivaldi/.test(ua) ? 'Vivaldi' : /Brave/.test(ua) ? 'Brave' : 'Chrome';
     return os + ' · ' + br;
 }
@@ -273,7 +273,7 @@ function initDeviceKeys(available, pinEnabled) {
     const msg = $('deviceKeyMsg');
     if (!pinEnabled) {
         msg.className = 'note warn';
-        msg.textContent = 'Es ist kein Tresor-PIN aktiv – ohne PIN gibt es keine Sperre, die ein Gerät aufheben könnte.';
+        msg.textContent = t('Es ist kein Tresor-PIN aktiv – ohne PIN gibt es keine Sperre, die ein Gerät aufheben könnte.');
     }
     loadDeviceKeys();
     $('btnDeviceRegister').onclick = registerDeviceKey;
@@ -287,17 +287,17 @@ async function loadDeviceKeys() {
         const row = document.createElement('div');
         row.className = 'device-row';
         const usedAt = k.last_used_at ? new Date(String(k.last_used_at).replace(' ', 'T')) : null;
-        const used = usedAt && !isNaN(usedAt.getTime()) ? 'zuletzt ' + usedAt.toLocaleDateString('de-DE') : 'noch nicht verwendet';
+        const used = usedAt && !isNaN(usedAt.getTime()) ? t('zuletzt {date}', { date: usedAt.toLocaleDateString(locale()) }) : t('noch nicht verwendet');
         row.innerHTML = '<span class="d-name">' + esc(k.label) + '</span><span class="d-used">' + esc(used) + '</span>'
-            + '<button class="btn btn-xs" type="button">Entfernen</button>';
+            + '<button class="btn btn-xs" type="button">' + esc(t('Entfernen')) + '</button>';
         row.querySelector('button').addEventListener('click', async () => {
-            if (!confirm('Gerät „' + k.label + '" entfernen?')) return;
+            if (!confirm(t('Gerät „{name}" entfernen?', { name: k.label }))) return;
             const d = await send({ type: 'DEVICE_KEY_DELETE', id: k.id });
-            if (d && d.ok) loadDeviceKeys(); else $('deviceKeyMsg').textContent = (d && d.error) || 'Entfernen fehlgeschlagen.';
+            if (d && d.ok) loadDeviceKeys(); else $('deviceKeyMsg').textContent = (d && d.error) || t('Entfernen fehlgeschlagen.');
         });
         host.appendChild(row);
     });
-    if (!host.children.length) host.innerHTML = '<div class="device-row"><span class="d-used">Noch kein Gerät registriert.</span></div>';
+    if (!host.children.length) host.innerHTML = '<div class="device-row"><span class="d-used">' + esc(t('Noch kein Gerät registriert.')) + '</span></div>';
 }
 async function registerDeviceKey() {
     const msg = $('deviceKeyMsg');
@@ -308,7 +308,7 @@ async function registerDeviceKey() {
     const begin = await send({ type: 'DEVICE_KEY_BEGIN' });
     if (!begin || !begin.ok) {
         msg.className = 'note warn';
-        msg.textContent = begin && begin.locked ? 'Tresor gesperrt – bitte zuerst im Popup mit dem PIN entsperren.' : ((begin && begin.error) || 'Keine Verbindung zum Server.');
+        msg.textContent = begin && begin.locked ? t('Tresor gesperrt – bitte zuerst im Popup mit dem PIN entsperren.') : ((begin && begin.error) || t('Keine Verbindung zum Server.'));
         btn.disabled = false;
         return;
     }
@@ -325,8 +325,8 @@ async function registerDeviceKey() {
         } });
     } catch (e) {
         msg.className = 'note warn';
-        msg.textContent = e && e.name === 'InvalidStateError' ? 'Dieses Gerät ist bereits registriert.'
-            : e && e.name === 'NotAllowedError' ? 'Abgebrochen oder nicht bestätigt.' : ('Fehler: ' + (e && e.message || e));
+        msg.textContent = e && e.name === 'InvalidStateError' ? t('Dieses Gerät ist bereits registriert.')
+            : e && e.name === 'NotAllowedError' ? t('Abgebrochen oder nicht bestätigt.') : t('Fehler: {msg}', { msg: String(e && e.message || e) });
         btn.disabled = false;
         return;
     }
@@ -337,8 +337,8 @@ async function registerDeviceKey() {
         label: deviceLabel(),
     } });
     btn.disabled = false;
-    if (r && r.ok) { msg.className = 'note ok'; msg.textContent = 'Gerät registriert.'; loadDeviceKeys(); }
-    else { msg.className = 'note warn'; msg.textContent = (r && r.error) || 'Registrierung fehlgeschlagen.'; }
+    if (r && r.ok) { msg.className = 'note ok'; msg.textContent = t('Gerät registriert.'); loadDeviceKeys(); }
+    else { msg.className = 'note warn'; msg.textContent = (r && r.error) || t('Registrierung fehlgeschlagen.'); }
 }
 
 // Der Server nennt den Stand seiner Schnittstelle. Fehlt er oder ist er zu
@@ -350,17 +350,14 @@ function showServerCompat(v) {
     el.style.display = 'block';
     if (v >= REQUIRED_API) {
         el.className = 'note ok';
-        el.textContent = 'Server-Schnittstelle Stand ' + v + ' – alle Funktionen verfügbar.';
+        el.textContent = t('Server-Schnittstelle Stand {v} – alle Funktionen verfügbar.', { v });
         return;
     }
     el.className = 'note warn';
-    el.textContent = 'Server-Schnittstelle zu alt (Stand ' + v + ', benötigt ' + REQUIRED_API + '). Ohne Server-Update fehlen: '
-        + (v >= 3 ? 'Löschen rückgängig machen sowie Ablaufdatum und Zusatzfelder bearbeiten.'
-         : v >= 2 ? 'Favoriten, „zuletzt verwendet", das Entsperren mit dem Gerät, Löschen rückgängig machen sowie '
-                    + 'Ablaufdatum und Zusatzfelder bearbeiten.'
-                  : 'Team-/Ordnerwahl beim Anlegen, Zusatzfelder, Passwort-Gesundheit, „Passwort aktualisieren?", Passkeys, '
-                    + 'Favoriten, das Entsperren mit dem Gerät und Löschen rückgängig machen. Ein eingetragenes 2FA-Secret '
-                    + 'wird von älteren Servern verworfen.');
+    const list = v >= 3 ? t('Löschen rückgängig machen sowie Ablaufdatum und Zusatzfelder bearbeiten.')
+        : v >= 2 ? t('Favoriten, „zuletzt verwendet", das Entsperren mit dem Gerät, Löschen rückgängig machen sowie Ablaufdatum und Zusatzfelder bearbeiten.')
+        : t('Team-/Ordnerwahl beim Anlegen, Zusatzfelder, Passwort-Gesundheit, „Passwort aktualisieren?", Passkeys, Favoriten, das Entsperren mit dem Gerät und Löschen rückgängig machen. Ein eingetragenes 2FA-Secret wird von älteren Servern verworfen.');
+    el.textContent = t('Server-Schnittstelle zu alt (Stand {v}, benötigt {need}). Ohne Server-Update fehlen: {list}', { v, need: REQUIRED_API, list });
 }
 
 $('btnSso').addEventListener('click', loginWithSso);

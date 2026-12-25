@@ -231,8 +231,8 @@ function targetOptions(targets) {
     ((targets.personal && targets.personal.folders) || []).forEach(f => { html += '<option value="p:' + esc(f.id) + '">' + esc(t('Persönlich')) + ' / ' + esc(f.name) + '</option>'; });
     (targets.teams || []).forEach(tm => {
         if (!tm.can_write) return;
-        html += '<option value="t:' + esc(tm.id) + ':0">' + esc(t('Team')) + ' ' + esc(tm.name) + '</option>';
-        (tm.folders || []).forEach(f => { html += '<option value="t:' + esc(tm.id) + ':' + esc(f.id) + '">' + esc(t('Team')) + ' ' + esc(tm.name) + ' / ' + esc(f.name) + '</option>'; });
+        html += '<option value="t:' + esc(tm.id) + ':0">' + esc(t('Team {name}', { name: tm.name })) + '</option>';
+        (tm.folders || []).forEach(f => { html += '<option value="t:' + esc(tm.id) + ':' + esc(f.id) + '">' + esc(t('Team {name}', { name: tm.name })) + ' / ' + esc(f.name) + '</option>'; });
     });
     return html;
 }
@@ -340,9 +340,10 @@ function focusFirst(body) {
 }
 
 function renderPasskeyLocked(v, label) {
-    const what = v.what === 'create' ? t('starte die Registrierung') : t('melde dich');
-    const d = dialog(label, t('Tresor gesperrt'),
-        esc(t('{app} ist gesperrt. Entsperre den Tresor über das Symbol der Erweiterung und {what} danach erneut – oder nutze den Passkey des Browsers.', { app: label || 'OpenNIT Vault', what })));
+    const app = label || 'OpenNIT Vault';
+    const d = dialog(label, t('Tresor gesperrt'), esc(v.what === 'create'
+        ? t('{app} ist gesperrt. Entsperre den Tresor über das Symbol der Erweiterung und starte die Registrierung danach erneut – oder nutze den Passkey des Browsers.', { app })
+        : t('{app} ist gesperrt. Entsperre den Tresor über das Symbol der Erweiterung und melde dich danach erneut – oder nutze den Passkey des Browsers.', { app })));
     buttons(d.body, [
         { label: t('Abbrechen'), run: () => act('cancel') },
         { label: t('Entsperren'), run: () => act('unlock') },

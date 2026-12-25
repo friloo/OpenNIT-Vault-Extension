@@ -22,6 +22,8 @@ const CHROMIUM = process.env.CHROMIUM_PATH || undefined;
 const ROOT = path.resolve(__dirname, '..');
 const EXT = path.join(ROOT, 'extension') + '/';
 const OUT = process.env.STORE_OUT || path.join(ROOT, 'store');
+// STORE_LANG=en zeigt die Erweiterung englisch. Die Überschriften der Bilder bleiben deutsch.
+const LANG = process.env.STORE_LANG === 'en' ? 'en' : 'de';
 const FONT = 'Inter,"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif';
 const dataUrl = file => 'data:image/png;base64,' + fs.readFileSync(file).toString('base64');
 const LOGO = dataUrl(EXT + 'logo.png');
@@ -94,9 +96,9 @@ async function shots() {
         const setup = await ctx.newPage();
         await setup.goto(BASE + 'options.html');
         const send = msg => setup.evaluate(m => new Promise(r => chrome.runtime.sendMessage(m, r)), msg);
-        // Die Bilder sind deutsch, gleich welche Sprache der Browser hat. Die Einstellungsseite
+        // Die Sprache steht fest, gleich welche der Browser hat. Die Einstellungsseite
         // lädt sich bei einem Sprachwechsel neu – deshalb danach frisch öffnen.
-        await setup.evaluate(u => chrome.storage.local.set({ serverUrl: u, apiRefreshToken: 'r', apiRefreshExpiresAt: Date.now() + 864e5, lang: 'de' }), `http://127.0.0.1:${port}`).catch(() => {});
+        await setup.evaluate(([u, l]) => chrome.storage.local.set({ serverUrl: u, apiRefreshToken: 'r', apiRefreshExpiresAt: Date.now() + 864e5, lang: l }), [`http://127.0.0.1:${port}`, LANG]).catch(() => {});
         await setup.waitForTimeout(300);
         await setup.goto(BASE + 'options.html');
         await send({ type: 'CHECK_STATUS' });

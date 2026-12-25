@@ -55,16 +55,21 @@ function checks(title) {
  * `--host-resolver-rules` legt alle Namen unter `.test` auf den eigenen Rechner,
  * damit die Tests mit mehreren echten Hostnamen arbeiten können.
  *
- * @param {{args?: string[]}} [opts]  weitere Schalter für Chromium
+ * Die Oberfläche des Browsers ist Deutsch, damit die Erweiterung mit der Einstellung
+ * „Wie der Browser" deutsch erscheint – unabhängig davon, wie der Rechner eingestellt
+ * ist. Unter Linux bestimmt das die Umgebung (LANGUAGE), sonst der Schalter --lang.
+ *
+ * @param {{args?: string[], lang?: string}} [opts]  weitere Schalter für Chromium, Sprache des Browsers
  * @return {Promise<{browser, ctx, extId:string, EXT:string, debugPort:string, close:Function}>}
  */
 async function launchExtension(opts) {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'onv-test-'));
+    const lang = (opts && opts.lang) || 'de';
     const proc = spawn(chromiumPath(), [
         '--headless=new', '--no-sandbox', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
         `--disable-extensions-except=${EXT_DIR}`, `--load-extension=${EXT_DIR}`,
-        '--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1', '--no-first-run',
-    ].concat((opts && opts.args) || [], ['about:blank']), { stdio: ['ignore', 'pipe', 'pipe'] });
+        '--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1', '--no-first-run', `--lang=${lang}`,
+    ].concat((opts && opts.args) || [], ['about:blank']), { stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { LANGUAGE: lang }) });
     const ws = await new Promise((res, rej) => {
         let buf = '';
         proc.stderr.on('data', d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) res(m[1]); });

@@ -341,6 +341,72 @@ function stubs() {
         const moved = await log('INSTANCE_SET_URL');
         ok(T('Neue Adresse: geht an den Hintergrunddienst, das Popup fasst keine Zugangsschlüssel an'), moved.length === 1 && moved[0].serverUrl === 'https://anderer.firma.de' && moved[0].replace === true && (await log('__REMOVE')).length === 0 && (await log('__SET')).length === 0, moved);
 
+        // 19 Englisch: gewählte Sprache, Sprache des Browsers, Datum, fehlende Übersetzungen
+        // Jede Seite sammelt, wozu ihr die englische Fassung fehlte.
+        const untranslated = [];
+        const collect = async () => untranslated.push(...await page.evaluate(() => import('./lib/i18n.js').then(m => [...m.missing])));
+        await open({ lang: 'en', match: true });
+        const enList = await page.evaluate(() => ({ lang: document.documentElement.lang, body: document.body.textContent, search: document.getElementById('search').placeholder,
+            groups: [...document.querySelectorAll('#eList .section-lbl')].map(l => l.textContent.trim()), row: document.querySelector('.group.match .entry').getAttribute('aria-label') }));
+        ok(T('Englisch: Liste und Gerüst übersetzt'), enList.lang === 'en' && enList.search === 'Search' && /^For this page/.test(enList.groups[0]) && enList.groups[3] === 'Other entries (5)'
+            && enList.row === 'Fill: Microsoft 365 Admin, admin@firma.de' && /New entry/.test(enList.body) && !/Einstellungen|Einträge|Neuer Eintrag/.test(enList.body), enList);
+        await page.click('.group.match .entry >> nth=0 >> .entry-more'); await page.waitForTimeout(250);
+        await page.click('#btnLoadFields'); await page.waitForTimeout(150);
+        const enDetail = await page.evaluate(() => ({ text: document.getElementById('detailPanel').textContent.replace(/\s+/g, ' '), expires: document.getElementById('detailExpires').textContent, fav: document.getElementById('btnDetailFav').title }));
+        ok(T('Englisch: Eintrag übersetzt, Datum in englischer Schreibweise'), /Fill on this page/.test(enDetail.text) && /Password is used 2 times/.test(enDetail.text) && /last used 12\/12\/2026/.test(enDetail.text)
+            && /^31\/03\/2027/.test(enDetail.expires) && enDetail.fav === 'Remove favorite' && !/Kopieren|Zeigen|Ausfüllen|zuletzt/.test(enDetail.text), enDetail);
+        await page.click('#btnDetailEdit'); await page.waitForTimeout(250);
+        ok(T('Englisch: Formular übersetzt'), await page.evaluate(() => [...document.querySelectorAll('#newEntryPanel label.f-lbl')].map(l => l.textContent).join('|')) === 'Title|Folder|Username|Password|Addresses|2FA secret|Expiry date|Notes'
+            && (await page.textContent('#btnLoadEditFields')) === 'Edit 2 custom fields' && (await page.textContent('#panelTitle')) === 'Edit entry');
+        await page.click('#btnSaveNew'); await page.waitForTimeout(250);
+        ok(T('Englisch: Meldung übersetzt'), (await toast()) === 'Entry updated', await toast());
+        await collect();
+        await open({ lang: 'en', locked: true });
+        await page.click('#lockSubmit'); await page.waitForTimeout(80);
+        ok(T('Englisch: Sperrschirm'), /Vault locked/.test(await page.textContent('#lockScreen')) && (await page.textContent('#lockMsg')) === 'Please enter your PIN.' && (await page.textContent('#hdStatusText')) === 'Locked');
+        await collect();
+        await open({ lang: 'en', status: { ok: false, reason: 'not_configured' }, noServer: true });
+        ok(T('Englisch: Einrichtung'), /Connect to OpenNIT/.test(await page.textContent('#setupPanel')) && !/Adresse/.test(await page.textContent('#setupPanel')));
+        await collect();
+        await open({ lang: 'en', status: { ok: false, reason: 'network_error' }, offline: true });
+        ok(T('Englisch: keine Verbindung'), /No connection to the server\./.test(await page.textContent('#listWrap')) && (await page.textContent('#btnRetry')) === 'Try again');
+        await collect();
+        ok(T('Englisch: kein Text ohne Übersetzung'), untranslated.length === 0, untranslated);
+        await open({ uiLang: 'en-US', locked: true });
+        ok(T('Englischer Browser ohne Einstellung: englisch'), /Vault locked/.test(await page.textContent('#lockScreen')) && await page.evaluate(() => document.documentElement.lang === 'en'));
+        await open({ uiLang: 'en-US', lang: 'de', locked: true });
+        ok(T('Englischer Browser, Einstellung Deutsch: deutsch'), /Tresor gesperrt/.test(await page.textContent('#lockScreen')) && await page.evaluate(() => document.documentElement.lang === 'de'));
+
+        // 20 Gerüst der Seiten: Jeder feste Text trägt seinen Schlüssel, und der Schlüssel ist der deutsche Text.
+        if (scheme === 'light') {
+            const loose = await page.evaluate(async () => {
+                const KEEP = ['OpenNIT', 'Vault', 'OpenNIT Vault', '2FA', 'Esc', 'PIN', 'Deutsch', 'English', 'https://opennit.example.de', 'chrome://extensions/shortcuts'];
+                const norm = s => s.replace(/\s+/g, ' ').trim();
+                const out = [];
+                for (const f of ['popup.html', 'options.html', 'unlock.html', 'inpage.html']) {
+                    const doc = new DOMParser().parseFromString(await (await fetch(f)).text(), 'text/html');
+                    doc.querySelectorAll('[data-i18n]').forEach(el => {
+                        const tmp = doc.createElement('div');
+                        tmp.innerHTML = el.getAttribute('data-i18n');
+                        if (!el.getAttribute('data-i18n') || norm(tmp.innerHTML) !== norm(el.innerHTML)) out.push(f + ': Schlüssel weicht vom Text ab: ' + norm(el.innerHTML));
+                    });
+                    for (const a of ['placeholder', 'title', 'aria-label', 'alt']) {
+                        doc.querySelectorAll('[' + a + ']').forEach(el => {
+                            const key = el.getAttribute('data-i18n-' + a);
+                            if (key === null ? !KEEP.includes(el.getAttribute(a)) : key !== el.getAttribute(a)) out.push(f + ': ' + a + ' ohne passenden Schlüssel: ' + el.getAttribute(a));
+                        });
+                    }
+                    const walker = doc.createTreeWalker(doc.documentElement, NodeFilter.SHOW_TEXT);
+                    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+                        if (!n.parentElement || n.parentElement.closest('script,style,[data-i18n]')) continue;
+                        if (/\p{L}{2,}/u.test(n.nodeValue) && !KEEP.includes(norm(n.nodeValue))) out.push(f + ': Text ohne Schlüssel: ' + norm(n.nodeValue));
+                    }
+                }
+                return out;
+            });
+            ok('Seiten: jeder feste Text trägt seinen Schlüssel', loose.length === 0, loose);
+        }
+
         ok(T('keine Seitenfehler'), errs.length === 0, errs);
         await ctx.close();
     }

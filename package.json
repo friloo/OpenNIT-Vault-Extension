@@ -11,7 +11,7 @@
     "lint": "eslint .",
     "typecheck": "tsc -p jsconfig.json",
     "psl": "node tools/update_psl.js",
-    "build": "./build.sh",
+    "build": "bash build.sh",
     "store-images": "node tools/make_store_images.js"
   },
   "devDependencies": {

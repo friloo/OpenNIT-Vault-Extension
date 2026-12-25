@@ -8,6 +8,7 @@
  * alten Instanz gehört (Zugangstoken, Entsperrung, Zwischenspeicher), wird verworfen.
  */
 import { local, session, emit } from './store.js';
+import { t } from '../lib/i18n.js';
 
 const TOP = ['serverUrl', 'apiRefreshToken', 'apiRefreshExpiresAt'];
 /** Schlüssel im Sitzungsspeicher, die zu einer Instanz gehören. */
@@ -81,7 +82,7 @@ async function setTop(inst) {
 export async function switchInstance(id, beforeLeave) {
     const { list, active } = await loadInstances();
     const target = list.find(i => i.id === id);
-    if (!target) return { ok: false, error: 'Instanz nicht gefunden.' };
+    if (!target) return { ok: false, error: t('Instanz nicht gefunden.') };
     if (active && active.id === id) return { ok: true };
     if (beforeLeave) { try { await beforeLeave(); } catch (e) { /* die alte Instanz ist nicht erreichbar */ } }
     await local.set({ instances: list, activeInstance: id });
@@ -99,7 +100,7 @@ export async function switchInstance(id, beforeLeave) {
  */
 export async function setInstanceUrl(rawUrl, opts) {
     const url = cleanUrl(rawUrl);
-    if (!url) return { ok: false, error: 'Adresse fehlt.' };
+    if (!url) return { ok: false, error: t('Adresse fehlt.') };
     const { list, active } = await loadInstances();
     if (active && active.serverUrl === url) return { ok: true, changed: false, id: active.id };
     let target = list.find(i => i.serverUrl === url) || null;
@@ -117,7 +118,7 @@ export async function setInstanceUrl(rawUrl, opts) {
 /** Legt die Schlüssel einer frischen Anmeldung ab und macht ihre Instanz aktiv. */
 export async function storeLogin(rawUrl, tok) {
     const url = cleanUrl(rawUrl);
-    if (!url || !tok || !tok.refresh_token || !tok.access_token) return { ok: false, error: 'Anmeldung unvollständig.' };
+    if (!url || !tok || !tok.refresh_token || !tok.access_token) return { ok: false, error: t('Anmeldung unvollständig.') };
     const { list } = await loadInstances();
     let target = list.find(i => i.serverUrl === url);
     if (!target) { target = { id: newId(), serverUrl: url, name: '' }; list.push(target); }

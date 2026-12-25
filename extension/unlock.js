@@ -30,8 +30,8 @@ async function unlock() {
     msg.className = 'msg';
     msg.textContent = '';
     const begin = await send({ type: 'UNLOCK_DEVICE_BEGIN' });
-    if (!begin || !begin.ok) { msg.textContent = (begin && begin.error) || 'Keine Verbindung zum Server.'; btn.disabled = false; return; }
-    if (begin.no_pin) { msg.className = 'msg ok'; msg.textContent = 'Kein PIN aktiv – der Tresor ist nicht gesperrt.'; setTimeout(() => window.close(), 1200); return; }
+    if (!begin || !begin.ok) { msg.textContent = (begin && begin.error) || t('Keine Verbindung zum Server.'); btn.disabled = false; return; }
+    if (begin.no_pin) { msg.className = 'msg ok'; msg.textContent = t('Kein PIN aktiv – der Tresor ist nicht gesperrt.'); setTimeout(() => window.close(), 1200); return; }
     let cred;
     try {
         cred = await navigator.credentials.get({ publicKey: {
@@ -41,7 +41,7 @@ async function unlock() {
             timeout: 60000,
         } });
     } catch (e) {
-        msg.textContent = e && e.name === 'NotAllowedError' ? 'Abgebrochen oder nicht bestätigt.' : ('Fehler: ' + (e && e.message || e));
+        msg.textContent = e && e.name === 'NotAllowedError' ? t('Abgebrochen oder nicht bestätigt.') : t('Fehler: {msg}', { msg: String(e && e.message || e) });
         btn.disabled = false;
         return;
     }
@@ -53,10 +53,10 @@ async function unlock() {
     } });
     if (r && r.ok) {
         msg.className = 'msg ok';
-        msg.textContent = 'Entsperrt.';
+        msg.textContent = t('Entsperrt.');
         setTimeout(() => window.close(), 700);
     } else {
-        msg.textContent = (r && r.error) || 'Entsperrung fehlgeschlagen.';
+        msg.textContent = (r && r.error) || t('Entsperrung fehlgeschlagen.');
         btn.disabled = false;
     }
 }

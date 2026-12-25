@@ -1,7 +1,7 @@
 /*
  * Sprache der Oberfläche.
  *
- * Die Texte stehen auf Deutsch im Code; `t('…')` liefert sie in der gewählten
+ * Die Texte stehen auf Deutsch im Code; `t(text)` liefert sie in der gewählten
  * Sprache. Für Englisch gibt es ein Wörterbuch (lang/en.js), dessen Schlüssel der
  * deutsche Text ist. Fehlt ein Eintrag, bleibt der deutsche Text stehen.
  *
@@ -56,27 +56,30 @@ const ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
 const norm = s => String(s).replace(/\s+/g, ' ').trim();
 
 /**
- * Übersetzt das feste Gerüst einer Seite: den Inhalt aller Elemente mit `data-i18n`
- * und die Attribute placeholder, title, aria-label und alt. Der deutsche Text bleibt
- * als Schlüssel am Element, damit ein Sprachwechsel erneut übersetzen kann.
+ * Übersetzt das feste Gerüst einer Seite.
+ *
+ * `data-i18n="deutscher Text"` ersetzt den Inhalt des Elements; der Text darf
+ * einfache Auszeichnung enthalten (<b>, <code>, <kbd>, <a>). Ohne Wert gilt der
+ * Inhalt des Elements als Schlüssel. `data-i18n-placeholder`, `data-i18n-title`,
+ * `data-i18n-aria-label` und `data-i18n-alt` setzen das jeweilige Attribut. Andere
+ * Elemente bleiben unberührt. Der deutsche Text bleibt als Schlüssel am Element,
+ * damit ein Sprachwechsel erneut übersetzen kann.
  * @param {ParentNode} [root]
  */
 export function translateDom(root) {
     const scope = root || document;
     scope.querySelectorAll('[data-i18n]').forEach(el => {
         const node = /** @type {HTMLElement} */ (el);
-        if (!node.dataset.i18nKey) node.dataset.i18nKey = norm(node.innerHTML);
+        if (!node.dataset.i18n) node.dataset.i18n = norm(node.innerHTML);
         // Die Texte kommen aus dem eigenen Wörterbuch, nie von außen.
-        node.innerHTML = t(node.dataset.i18nKey);
+        const html = t(node.dataset.i18n);
+        if (node.innerHTML !== html) node.innerHTML = html;
     });
-    scope.querySelectorAll('[' + ATTRS.join('],[') + ']').forEach(el => {
+    scope.querySelectorAll(ATTRS.map(a => '[data-i18n-' + a + ']').join(',')).forEach(el => {
         const node = /** @type {HTMLElement} */ (el);
         ATTRS.forEach(a => {
-            const v = node.getAttribute(a);
-            if (v === null || v === '') return;
-            const keyName = 'i18n' + a.replace(/(^|-)(\w)/g, (m, d, c) => c.toUpperCase());
-            if (!node.dataset[keyName]) node.dataset[keyName] = v;
-            node.setAttribute(a, t(node.dataset[keyName]));
+            const key = node.getAttribute('data-i18n-' + a);
+            if (key) node.setAttribute(a, t(key));
         });
     });
     if (document.documentElement) document.documentElement.lang = lang;

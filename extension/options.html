@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenNIT Vault &ndash; Einstellungen</title>
+<title data-i18n="OpenNIT Vault – Einstellungen">OpenNIT Vault – Einstellungen</title>
 <link rel="stylesheet" href="theme.css">
 <style>
 body { background: var(--page); font-size: 14px; min-height: 100vh; }
@@ -31,7 +31,7 @@ body { background: var(--page); font-size: 14px; min-height: 100vh; }
 .form-control { width: 100%; padding: 9px 12px; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid transparent; border-radius: 8px; }
 select.form-control { cursor: pointer; }
 .form-text { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
-.form-text code, code { font-family: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace; font-size: 12px; background: var(--surface); border-radius: 4px; padding: 1px 5px; }
+.form-text code, code { white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace; font-size: 12px; background: var(--surface); border-radius: 4px; padding: 1px 5px; }
 
 /* ── Knöpfe ─────────────────────────────────────────────── */
 .btn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; font: inherit; font-size: 13px; font-weight: 500; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); color: var(--tag-ink); cursor: pointer; text-decoration: none; }
@@ -73,7 +73,7 @@ select.form-control { cursor: pointer; }
 <header class="main-header">
     <span class="brand-logo"><img src="logo.png" alt="OpenNIT"></span>
     <span class="brand-text" id="optTitle">Vault</span>
-    <span class="brand-sub">Einstellungen</span>
+    <span class="brand-sub" data-i18n="Einstellungen">Einstellungen</span>
     <div class="header-user" id="headerStatus" style="display:none;">
         <span class="user-dot"></span>
         <span id="headerUser"></span>
@@ -83,82 +83,82 @@ select.form-control { cursor: pointer; }
 <main class="content-wrapper">
 
     <section class="card">
-        <div class="card-header"><h2>Server-Verbindung</h2></div>
+        <div class="card-header"><h2 data-i18n="Server-Verbindung">Server-Verbindung</h2></div>
         <div class="card-body">
             <div class="form-group">
-                <label class="control-label" for="serverUrl">Adresse der OpenNIT-Instanz</label>
+                <label class="control-label" for="serverUrl" data-i18n="Adresse der OpenNIT-Instanz">Adresse der OpenNIT-Instanz</label>
                 <input type="url" class="form-control" id="serverUrl" placeholder="https://opennit.example.de" value="">
-                <span class="form-text">Nur <code>https://</code>, ohne abschlie&szlig;enden Schr&auml;gstrich.</span>
+                <span class="form-text" data-i18n="Nur <code>https://</code>, ohne abschließenden Schrägstrich.">Nur <code>https://</code>, ohne abschließenden Schrägstrich.</span>
             </div>
             <div class="btn-row">
-                <button class="btn btn-primary" id="btnSso">Mit OpenNIT anmelden</button>
-                <button class="btn" id="btnSave">Adresse speichern</button>
-                <button class="btn" id="btnCancelAdd" type="button" style="display:none;">Abbrechen</button>
-                <button class="btn" id="btnLogout" style="display:none;">Abmelden</button>
+                <button class="btn btn-primary" id="btnSso" data-i18n="Mit OpenNIT anmelden">Mit OpenNIT anmelden</button>
+                <button class="btn" id="btnSave" data-i18n="Adresse speichern">Adresse speichern</button>
+                <button class="btn" id="btnCancelAdd" type="button" style="display:none;" data-i18n="Abbrechen">Abbrechen</button>
+                <button class="btn" id="btnLogout" style="display:none;" data-i18n="Abmelden">Abmelden</button>
                 <span id="ssoMsg"></span>
                 <span id="savedMsg"></span>
             </div>
-            <span class="form-text">Die Anmeldung erfolgt wie an OpenNIT (lokal + 2FA / Microsoft 365 / Keycloak). Der Zugang wird automatisch erneuert und l&auml;sst sich jederzeit im Vault widerrufen.</span>
+            <span class="form-text" data-i18n="Die Anmeldung erfolgt wie an OpenNIT (lokal + 2FA / Microsoft 365 / Keycloak). Der Zugang wird automatisch erneuert und lässt sich jederzeit im Vault widerrufen.">Die Anmeldung erfolgt wie an OpenNIT (lokal + 2FA / Microsoft 365 / Keycloak). Der Zugang wird automatisch erneuert und lässt sich jederzeit im Vault widerrufen.</span>
             <div id="statusMsg"></div>
-            <div id="loginDone" class="note ok" style="display:none;">Angemeldet. Du kannst diesen Tab schlie&szlig;en und die Erweiterung &uuml;ber ihr Symbol in der Browserleiste &ouml;ffnen.</div>
+            <div id="loginDone" class="note ok" style="display:none;" data-i18n="Angemeldet. Du kannst diesen Tab schließen und die Erweiterung über ihr Symbol in der Browserleiste öffnen.">Angemeldet. Du kannst diesen Tab schließen und die Erweiterung über ihr Symbol in der Browserleiste öffnen.</div>
             <div id="serverCompat" class="note"></div>
             <div id="instanceGroup" style="display:none;">
-                <label class="control-label" style="margin-top:16px;">Instanzen</label>
+                <label class="control-label" style="margin-top:16px;" data-i18n="Instanzen">Instanzen</label>
                 <div class="device-list" id="instanceList"></div>
-                <div class="btn-row"><button class="btn" id="btnAddInstance" type="button">Weitere Instanz hinzuf&uuml;gen</button></div>
-                <span class="form-text">Aktiv ist immer genau eine Instanz. Beim Wechsel wird der Tresor der bisherigen gesperrt. Im Popup l&auml;sst sich die Instanz ebenfalls w&auml;hlen.</span>
+                <div class="btn-row"><button class="btn" id="btnAddInstance" type="button" data-i18n="Weitere Instanz hinzufügen">Weitere Instanz hinzufügen</button></div>
+                <span class="form-text" data-i18n="Aktiv ist immer genau eine Instanz. Beim Wechsel wird der Tresor der bisherigen gesperrt. Im Popup lässt sich die Instanz ebenfalls wählen.">Aktiv ist immer genau eine Instanz. Beim Wechsel wird der Tresor der bisherigen gesperrt. Im Popup lässt sich die Instanz ebenfalls wählen.</span>
             </div>
         </div>
     </section>
 
     <section class="card">
-        <div class="card-header"><h2>Sicherheit</h2></div>
+        <div class="card-header"><h2 data-i18n="Sicherheit">Sicherheit</h2></div>
         <div class="card-body">
             <div class="form-group">
-                <label class="control-label" for="lockDuration">PIN-Sperre: erneut fragen</label>
+                <label class="control-label" for="lockDuration" data-i18n="PIN-Sperre: erneut fragen">PIN-Sperre: erneut fragen</label>
                 <select class="form-control" id="lockDuration">
-                    <option value="5">Nach 5 Minuten</option>
-                    <option value="15">Nach 15 Minuten</option>
-                    <option value="60">Nach 1 Stunde</option>
-                    <option value="session">Bis der Browser geschlossen wird</option>
+                    <option value="5" data-i18n="Nach 5 Minuten">Nach 5 Minuten</option>
+                    <option value="15" data-i18n="Nach 15 Minuten">Nach 15 Minuten</option>
+                    <option value="60" data-i18n="Nach 1 Stunde">Nach 1 Stunde</option>
+                    <option value="session" data-i18n="Bis der Browser geschlossen wird">Bis der Browser geschlossen wird</option>
                 </select>
-                <span class="form-text">Ist im Web-Tresor ein Tresor-PIN aktiv, verlangt die Erweiterung diesen PIN. Der Server erzwingt das, damit ein gestohlener Zugang allein nichts n&uuml;tzt. Diese Einstellung legt nur fest, wie lange eine Entsperrung gilt. Ohne Tresor-PIN entf&auml;llt die Sperre.</span>
+                <span class="form-text" data-i18n="Ist im Web-Tresor ein Tresor-PIN aktiv, verlangt die Erweiterung diesen PIN. Der Server erzwingt das, damit ein gestohlener Zugang allein nichts nützt. Diese Einstellung legt nur fest, wie lange eine Entsperrung gilt. Ohne Tresor-PIN entfällt die Sperre.">Ist im Web-Tresor ein Tresor-PIN aktiv, verlangt die Erweiterung diesen PIN. Der Server erzwingt das, damit ein gestohlener Zugang allein nichts nützt. Diese Einstellung legt nur fest, wie lange eine Entsperrung gilt. Ohne Tresor-PIN entfällt die Sperre.</span>
             </div>
             <div class="form-group">
-                <label class="control-label check"><input type="checkbox" id="clipClear" checked> Zwischenablage nach 30&nbsp;Sekunden leeren</label>
-                <span class="form-text">Kopierte Passw&ouml;rter und 2FA-Codes werden nach kurzer Zeit automatisch aus der Zwischenablage entfernt.</span>
+                <label class="control-label check"><input type="checkbox" id="clipClear" checked> <span data-i18n="Zwischenablage nach 30 Sekunden leeren">Zwischenablage nach 30 Sekunden leeren</span></label>
+                <span class="form-text" data-i18n="Kopierte Passwörter und 2FA-Codes werden nach kurzer Zeit automatisch aus der Zwischenablage entfernt.">Kopierte Passwörter und 2FA-Codes werden nach kurzer Zeit automatisch aus der Zwischenablage entfernt.</span>
             </div>
             <div class="form-group">
-                <label class="control-label check"><input type="checkbox" id="totpAutoCopy" checked> 2FA-Code beim Anmelden bereitlegen</label>
-                <span class="form-text">Nach dem Ausf&uuml;llen eines Eintrags mit 2FA wird beim n&auml;chsten 2FA-Feld, auch auf einer Folgeseite, automatisch ein frischer Code in die Zwischenablage gelegt. Einf&uuml;gen gen&uuml;gt dann mit <code>Strg&nbsp;+&nbsp;V</code>.</span>
+                <label class="control-label check"><input type="checkbox" id="totpAutoCopy" checked> <span data-i18n="2FA-Code beim Anmelden bereitlegen">2FA-Code beim Anmelden bereitlegen</span></label>
+                <span class="form-text" data-i18n="Nach dem Ausfüllen eines Eintrags mit 2FA wird beim nächsten 2FA-Feld, auch auf einer Folgeseite, automatisch ein frischer Code in die Zwischenablage gelegt. Einfügen genügt dann mit <code>Strg + V</code>.">Nach dem Ausfüllen eines Eintrags mit 2FA wird beim nächsten 2FA-Feld, auch auf einer Folgeseite, automatisch ein frischer Code in die Zwischenablage gelegt. Einfügen genügt dann mit <code>Strg + V</code>.</span>
             </div>
-            <div class="save-row"><span class="form-text">&Auml;nderungen gelten sofort. Eine neue Sperrdauer sperrt den Tresor einmal.</span> <span id="savedSecMsg" role="status"></span></div>
+            <div class="save-row"><span class="form-text" data-i18n="Änderungen gelten sofort. Eine neue Sperrdauer sperrt den Tresor einmal.">Änderungen gelten sofort. Eine neue Sperrdauer sperrt den Tresor einmal.</span> <span id="savedSecMsg" role="status"></span></div>
         </div>
     </section>
 
     <section class="card" id="deviceKeyGroup" style="display:none;">
-        <div class="card-header"><h2>Entsperren mit dem Ger&auml;t</h2></div>
+        <div class="card-header"><h2 data-i18n="Entsperren mit dem Gerät">Entsperren mit dem Gerät</h2></div>
         <div class="card-body">
-            <span class="form-text">Windows Hello, Touch ID oder ein Sicherheitsschl&uuml;ssel entsperrt den Tresor statt des PIN. Zum Einrichten muss der Tresor gerade entsperrt sein (PIN im Popup eingeben). Der PIN bleibt als R&uuml;ckfall.</span>
+            <span class="form-text" data-i18n="Windows Hello, Touch ID oder ein Sicherheitsschlüssel entsperrt den Tresor statt des PIN. Zum Einrichten muss der Tresor gerade entsperrt sein (PIN im Popup eingeben). Der PIN bleibt als Rückfall.">Windows Hello, Touch ID oder ein Sicherheitsschlüssel entsperrt den Tresor statt des PIN. Zum Einrichten muss der Tresor gerade entsperrt sein (PIN im Popup eingeben). Der PIN bleibt als Rückfall.</span>
             <div class="device-list" id="deviceKeyList"></div>
             <div class="btn-row">
-                <button class="btn" id="btnDeviceRegister" type="button">Dieses Ger&auml;t registrieren</button>
+                <button class="btn" id="btnDeviceRegister" type="button" data-i18n="Dieses Gerät registrieren">Dieses Gerät registrieren</button>
                 <span id="deviceKeyMsg" class="note"></span>
             </div>
         </div>
     </section>
 
     <section class="card">
-        <div class="card-header"><h2>Anzeige</h2></div>
+        <div class="card-header"><h2 data-i18n="Anzeige">Anzeige</h2></div>
         <div class="card-body">
             <div class="form-group">
-                <label class="control-label check"><input type="checkbox" id="showBadge" checked> Anzahl passender Eintr&auml;ge am Symbol zeigen</label>
-                <span class="form-text">Am Symbol der Erweiterung steht, wie viele Eintr&auml;ge es f&uuml;r die ge&ouml;ffnete Seite gibt. Bei gesperrtem Tresor bleibt das Symbol leer.</span>
+                <label class="control-label check"><input type="checkbox" id="showBadge" checked> <span data-i18n="Anzahl passender Einträge am Symbol zeigen">Anzahl passender Einträge am Symbol zeigen</span></label>
+                <span class="form-text" data-i18n="Am Symbol der Erweiterung steht, wie viele Einträge es für die geöffnete Seite gibt. Bei gesperrtem Tresor bleibt das Symbol leer.">Am Symbol der Erweiterung steht, wie viele Einträge es für die geöffnete Seite gibt. Bei gesperrtem Tresor bleibt das Symbol leer.</span>
             </div>
             <div class="form-group">
-                <label class="control-label" for="lang">Sprache</label>
+                <label class="control-label" for="lang" data-i18n="Sprache">Sprache</label>
                 <select class="form-control" id="lang">
-                    <option value="auto">Wie der Browser</option>
+                    <option value="auto" data-i18n="Wie der Browser">Wie der Browser</option>
                     <option value="de">Deutsch</option>
                     <option value="en">English</option>
                 </select>
@@ -168,20 +168,20 @@ select.form-control { cursor: pointer; }
     </section>
 
     <section class="card">
-        <div class="card-header"><h2>Tastenk&uuml;rzel</h2></div>
+        <div class="card-header"><h2 data-i18n="Tastenkürzel">Tastenkürzel</h2></div>
         <div class="card-body">
-            <span class="form-text">Anmeldung ausf&uuml;llen: <code id="shortcutKey">Strg + Umschalt + L</code>. Passt genau ein Eintrag zur Seite, wird er sofort ausgef&uuml;llt, sonst &ouml;ffnet sich das Popup. Im Popup w&auml;hlen die Pfeiltasten einen Eintrag, <code>Enter</code> f&uuml;llt ihn aus oder &ouml;ffnet ihn, <code>Esc</code> geht zur&uuml;ck. Im ge&ouml;ffneten Eintrag kopieren <code>U</code>, <code>P</code> und <code>T</code> Benutzername, Passwort und 2FA-Code. Das K&uuml;rzel &auml;ndern unter <a href="chrome://extensions/shortcuts" id="shortcutLink">chrome://extensions/shortcuts</a>.</span>
+            <span class="form-text"><span data-i18n="Anmeldung ausfüllen:">Anmeldung ausfüllen:</span> <code id="shortcutKey" data-i18n="Strg + Umschalt + L">Strg + Umschalt + L</code>. <span data-i18n="Passt genau ein Eintrag zur Seite, wird er sofort ausgefüllt, sonst öffnet sich das Popup. Im Popup wählen die Pfeiltasten einen Eintrag, <code>Enter</code> füllt ihn aus oder öffnet ihn, <code>Esc</code> geht zurück. Im geöffneten Eintrag kopieren <code>U</code>, <code>P</code> und <code>T</code> Benutzername, Passwort und 2FA-Code. Das Kürzel ändern unter">Passt genau ein Eintrag zur Seite, wird er sofort ausgefüllt, sonst öffnet sich das Popup. Im Popup wählen die Pfeiltasten einen Eintrag, <code>Enter</code> füllt ihn aus oder öffnet ihn, <code>Esc</code> geht zurück. Im geöffneten Eintrag kopieren <code>U</code>, <code>P</code> und <code>T</code> Benutzername, Passwort und 2FA-Code. Das Kürzel ändern unter</span> <a href="chrome://extensions/shortcuts" id="shortcutLink">chrome://extensions/shortcuts</a>.</span>
         </div>
     </section>
 
     <section class="card">
-        <div class="card-header"><h2>Einrichtung in vier Schritten</h2></div>
+        <div class="card-header"><h2 data-i18n="Einrichtung in vier Schritten">Einrichtung in vier Schritten</h2></div>
         <div class="card-body">
             <ol class="steps-list">
-                <li>Oben die Adresse deiner OpenNIT-Instanz eintragen.</li>
-                <li>Auf &bdquo;Mit OpenNIT anmelden&ldquo; klicken und wie gewohnt anmelden.</li>
-                <li>Den Zugriff auf den Passwort-Vault best&auml;tigen. Die Erweiterung ist damit verbunden.</li>
-                <li>Auf einer Webseite in ein Anmeldefeld klicken. Die Vorschl&auml;ge aus dem Tresor erscheinen von selbst.</li>
+                <li data-i18n="Oben die Adresse deiner OpenNIT-Instanz eintragen.">Oben die Adresse deiner OpenNIT-Instanz eintragen.</li>
+                <li data-i18n="Auf „Mit OpenNIT anmelden“ klicken und wie gewohnt anmelden.">Auf „Mit OpenNIT anmelden“ klicken und wie gewohnt anmelden.</li>
+                <li data-i18n="Den Zugriff auf den Passwort-Vault bestätigen. Die Erweiterung ist damit verbunden.">Den Zugriff auf den Passwort-Vault bestätigen. Die Erweiterung ist damit verbunden.</li>
+                <li data-i18n="Auf einer Webseite in ein Anmeldefeld klicken. Die Vorschläge aus dem Tresor erscheinen von selbst.">Auf einer Webseite in ein Anmeldefeld klicken. Die Vorschläge aus dem Tresor erscheinen von selbst.</li>
             </ol>
         </div>
     </section>

@@ -207,20 +207,20 @@ body.standalone { width: auto; min-width: 360px; }
     <span class="hd-logo"><img src="logo.png" alt="OpenNIT"></span>
     <span class="hd-title" id="hdTitle">Vault</span>
     <div class="hd-right">
-        <span class="hd-status offline" id="hdStatus"><span class="hd-dot"></span><span id="hdStatusText">Nicht verbunden</span></span>
+        <span class="hd-status offline" id="hdStatus"><span class="hd-dot"></span><span id="hdStatusText" data-i18n="Nicht verbunden">Nicht verbunden</span></span>
         <span class="hd-user" id="hdUser"></span>
     </div>
 </div>
 
 <!-- Instanz (nur bei mehreren) -->
 <div class="inst-bar" id="instBar" style="display:none;">
-    <label for="instSelect">Instanz</label>
+    <label for="instSelect" data-i18n="Instanz">Instanz</label>
     <select id="instSelect"></select>
 </div>
 
 <!-- Suche -->
 <div class="search-wrap" id="searchWrap">
-    <input class="search-input" id="search" type="text" placeholder="Suchen" aria-label="Einträge suchen" autocomplete="off">
+    <input class="search-input" id="search" type="text" placeholder="Suchen" data-i18n-placeholder="Suchen" aria-label="Einträge suchen" data-i18n-aria-label="Einträge suchen" autocomplete="off">
 </div>
 
 <!-- Liste (von popup.js gefüllt) -->
@@ -229,32 +229,32 @@ body.standalone { width: auto; min-width: 360px; }
 <!-- Anlegen / Bearbeiten -->
 <div id="newEntryPanel">
     <div class="panel-hd">
-        <span class="panel-hd-title" id="panelTitle">Neuen Eintrag anlegen</span>
-        <button class="panel-close" id="btnCloseNew">Abbrechen</button>
+        <span class="panel-hd-title" id="panelTitle" data-i18n="Neuen Eintrag anlegen">Neuen Eintrag anlegen</span>
+        <button class="panel-close" id="btnCloseNew" data-i18n="Abbrechen">Abbrechen</button>
     </div>
     <div class="panel-body">
         <div class="f">
-            <label class="f-lbl" for="neTitle">Titel</label>
+            <label class="f-lbl" for="neTitle" data-i18n="Titel">Titel</label>
             <input class="panel-input" id="neTitle" type="text" autocomplete="off" required>
         </div>
         <div class="f" id="neTargetBox" style="display:none;">
-            <label class="f-lbl" for="neTarget" id="neTargetLbl">Ablegen in</label>
+            <label class="f-lbl" for="neTarget" id="neTargetLbl" data-i18n="Ablegen in">Ablegen in</label>
             <select class="panel-input" id="neTarget"></select>
         </div>
         <div class="f">
-            <label class="f-lbl" for="neUsername">Benutzername</label>
+            <label class="f-lbl" for="neUsername" data-i18n="Benutzername">Benutzername</label>
             <input class="panel-input" id="neUsername" type="text" autocomplete="off" spellcheck="false">
         </div>
         <div class="f">
-            <label class="f-lbl" for="nePassword">Passwort</label>
+            <label class="f-lbl" for="nePassword" data-i18n="Passwort">Passwort</label>
             <div class="ne-pass-row">
                 <input class="panel-input" id="nePassword" type="password" autocomplete="new-password">
-                <button class="ne-icon-btn" id="btnRevealNewPw" type="button">Zeigen</button>
-                <button class="ne-icon-btn" id="btnGenPw" type="button" title="Sicheres Passwort erzeugen">Erzeugen</button>
+                <button class="ne-icon-btn" id="btnRevealNewPw" type="button" data-i18n="Zeigen">Zeigen</button>
+                <button class="ne-icon-btn" id="btnGenPw" type="button" title="Sicheres Passwort erzeugen" data-i18n-title="Sicheres Passwort erzeugen" data-i18n="Erzeugen">Erzeugen</button>
             </div>
-            <span class="f-hint" id="nePasswordHint" style="display:none;">Leer lassen, um das Passwort zu behalten.</span>
+            <span class="f-hint" id="nePasswordHint" style="display:none;" data-i18n="Leer lassen, um das Passwort zu behalten.">Leer lassen, um das Passwort zu behalten.</span>
             <div class="gen-opts">
-                <label class="gen-opt" for="genLen">L&auml;nge
+                <label class="gen-opt" for="genLen"><span data-i18n="Länge">Länge</span>
                     <select class="gen-select" id="genLen">
                         <option>12</option>
                         <option>16</option>
@@ -264,40 +264,40 @@ body.standalone { width: auto; min-width: 360px; }
                         <option>48</option>
                     </select>
                 </label>
-                <label class="gen-opt"><input type="checkbox" id="genSymbols" checked> Sonderzeichen</label>
+                <label class="gen-opt"><input type="checkbox" id="genSymbols" checked> <span data-i18n="Sonderzeichen">Sonderzeichen</span></label>
             </div>
         </div>
         <div class="f">
-            <label class="f-lbl" for="neUrl">Adressen</label>
+            <label class="f-lbl" for="neUrl" data-i18n="Adressen">Adressen</label>
             <textarea class="panel-input" id="neUrl" rows="1" spellcheck="false" style="resize:vertical;min-height:37px;"></textarea>
-            <span class="f-hint">Eine Adresse je Zeile. Auf diesen Seiten wird der Eintrag vorgeschlagen.</span>
+            <span class="f-hint" data-i18n="Eine Adresse je Zeile. Auf diesen Seiten wird der Eintrag vorgeschlagen.">Eine Adresse je Zeile. Auf diesen Seiten wird der Eintrag vorgeschlagen.</span>
         </div>
         <div class="f">
-            <label class="f-lbl" for="neTotp">2FA-Secret</label>
+            <label class="f-lbl" for="neTotp" data-i18n="2FA-Secret">2FA-Secret</label>
             <input class="panel-input" id="neTotp" type="text" autocomplete="off" spellcheck="false">
-            <span class="f-hint" id="neTotpHint">Base32-Schl&uuml;ssel oder otpauth://-Link.</span>
-            <label class="ne-totp-clear" id="neTotpClearRow"><input type="checkbox" id="neTotpClear"> Hinterlegtes 2FA-Secret entfernen</label>
+            <span class="f-hint" id="neTotpHint" data-i18n="Base32-Schlüssel oder otpauth://-Link.">Base32-Schlüssel oder otpauth://-Link.</span>
+            <label class="ne-totp-clear" id="neTotpClearRow"><input type="checkbox" id="neTotpClear"> <span data-i18n="Hinterlegtes 2FA-Secret entfernen">Hinterlegtes 2FA-Secret entfernen</span></label>
         </div>
         <div class="f" id="neExpiresBox" style="display:none;">
-            <label class="f-lbl" for="neExpires">Ablaufdatum</label>
+            <label class="f-lbl" for="neExpires" data-i18n="Ablaufdatum">Ablaufdatum</label>
             <input class="panel-input" id="neExpires" type="date">
-            <span class="f-hint">Leer lassen, wenn der Zugang nicht abl&auml;uft.</span>
+            <span class="f-hint" data-i18n="Leer lassen, wenn der Zugang nicht abläuft.">Leer lassen, wenn der Zugang nicht abläuft.</span>
         </div>
         <div class="f" id="neFieldsBox" style="display:none;">
-            <span class="f-lbl">Zusatzfelder</span>
+            <span class="f-lbl" data-i18n="Zusatzfelder">Zusatzfelder</span>
             <div class="cf-list" id="neFieldsList"></div>
             <div>
                 <button class="link-btn" id="btnLoadEditFields" type="button" style="display:none;"></button>
-                <button class="link-btn" id="btnAddField" type="button">Feld hinzuf&uuml;gen</button>
+                <button class="link-btn" id="btnAddField" type="button" data-i18n="Feld hinzufügen">Feld hinzufügen</button>
             </div>
         </div>
         <div class="f">
-            <label class="f-lbl" for="neNotes">Notizen</label>
+            <label class="f-lbl" for="neNotes" data-i18n="Notizen">Notizen</label>
             <textarea class="panel-input" id="neNotes" rows="2" style="resize:vertical;"></textarea>
         </div>
     </div>
     <div class="panel-ft">
-        <button class="panel-save" id="btnSaveNew">Speichern</button>
+        <button class="panel-save" id="btnSaveNew" data-i18n="Speichern">Speichern</button>
         <div class="panel-msg" id="newEntryMsg" role="alert"></div>
     </div>
 </div>
@@ -307,11 +307,11 @@ body.standalone { width: auto; min-width: 360px; }
     <div class="panel-hd">
         <button class="panel-back" id="btnDetailBack">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-            Zur&uuml;ck
+            <span data-i18n="Zurück">Zurück</span>
         </button>
-        <span class="sr-only" id="detailHdTitle">Eintrag</span>
-        <span class="hd-fav-lbl" id="detailFavLbl">Favorit</span>
-        <button class="fav-btn" id="btnDetailFav" title="Als Favorit markieren" aria-label="Favorit umschalten">
+        <span class="sr-only" id="detailHdTitle" data-i18n="Eintrag">Eintrag</span>
+        <span class="hd-fav-lbl" id="detailFavLbl" data-i18n="Favorit">Favorit</span>
+        <button class="fav-btn" id="btnDetailFav" title="Als Favorit markieren" data-i18n-title="Als Favorit markieren" aria-label="Favorit umschalten" data-i18n-aria-label="Favorit umschalten">
             <svg width="15" height="15" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>
         </button>
     </div>
@@ -327,80 +327,80 @@ body.standalone { width: auto; min-width: 360px; }
 
         <div class="fields">
         <div class="field" id="fieldUser">
-            <div class="field-lbl">Benutzername</div>
+            <div class="field-lbl" data-i18n="Benutzername">Benutzername</div>
             <div class="field-row">
                 <span class="field-val" id="detailUser"></span>
-                <button class="field-btn" id="btnCopyUser">Kopieren</button>
+                <button class="field-btn" id="btnCopyUser" data-i18n="Kopieren">Kopieren</button>
             </div>
         </div>
 
         <div class="field" id="fieldPass">
-            <div class="field-lbl">Passwort</div>
+            <div class="field-lbl" data-i18n="Passwort">Passwort</div>
             <div class="field-row">
                 <span class="field-val mono" id="detailPass">&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</span>
-                <button class="field-btn plain" id="btnRevealPass">Zeigen</button>
-                <button class="field-btn" id="btnCopyPass">Kopieren</button>
+                <button class="field-btn plain" id="btnRevealPass" data-i18n="Zeigen">Zeigen</button>
+                <button class="field-btn" id="btnCopyPass" data-i18n="Kopieren">Kopieren</button>
             </div>
         </div>
 
         <div class="field" id="fieldTotp" style="display:none;">
-            <div class="field-lbl">2FA-Code</div>
+            <div class="field-lbl" data-i18n="2FA-Code">2FA-Code</div>
             <div class="field-row">
                 <span class="field-totp-code" id="detailTotp">&mdash;</span>
                 <span class="totp-bar-wrap" style="max-width:80px;"><span class="totp-bar-fill" id="detailTotpBar"></span></span>
                 <span class="field-totp-secs" id="detailTotpSecs"></span>
-                <button class="field-btn" id="btnCopyTotp">Kopieren</button>
+                <button class="field-btn" id="btnCopyTotp" data-i18n="Kopieren">Kopieren</button>
             </div>
         </div>
 
         <div class="field" id="fieldExpires" style="display:none;">
-            <div class="field-lbl">Ablaufdatum</div>
+            <div class="field-lbl" data-i18n="Ablaufdatum">Ablaufdatum</div>
             <div class="field-row"><span class="detail-expires" id="detailExpires"></span></div>
         </div>
 
         <div class="field" id="fieldFields" style="display:none;">
-            <div class="field-lbl">Zusatzfelder</div>
+            <div class="field-lbl" data-i18n="Zusatzfelder">Zusatzfelder</div>
             <div class="field-row"><div class="field-list" id="detailFields"></div></div>
         </div>
 
         <div class="field" id="fieldPasskeys" style="display:none;">
-            <div class="field-lbl">Passkeys</div>
+            <div class="field-lbl" data-i18n="Passkeys">Passkeys</div>
             <div class="field-row"><div class="field-list" id="detailPasskeys"></div></div>
         </div>
 
         <div class="field" id="fieldNotes" style="display:none;">
             <div class="field-row" style="align-items:flex-start;">
                 <div style="flex:1;min-width:0;">
-                    <div class="field-lbl">Notizen</div>
+                    <div class="field-lbl" data-i18n="Notizen">Notizen</div>
                     <div class="field-notes" id="detailNotes"></div>
                 </div>
-                <button class="field-btn" id="btnCopyNotes">Kopieren</button>
+                <button class="field-btn" id="btnCopyNotes" data-i18n="Kopieren">Kopieren</button>
             </div>
         </div>
 
         <div class="field" id="fieldMatch" style="display:none;">
-            <div class="field-lbl"><label for="detailMatch">Auf Webseiten vorschlagen</label></div>
+            <div class="field-lbl"><label for="detailMatch" data-i18n="Auf Webseiten vorschlagen">Auf Webseiten vorschlagen</label></div>
             <div class="field-row">
                 <select class="match-select" id="detailMatch">
-                    <option value="sub">Hinterlegte Adresse und Unterdomains</option>
-                    <option value="host">Nur genau die hinterlegte Adresse</option>
-                    <option value="domain">Ganze Domain, auch Nachbar-Unterdomains</option>
-                    <option value="never">Nie vorschlagen</option>
+                    <option value="sub" data-i18n="Hinterlegte Adresse und Unterdomains">Hinterlegte Adresse und Unterdomains</option>
+                    <option value="host" data-i18n="Nur genau die hinterlegte Adresse">Nur genau die hinterlegte Adresse</option>
+                    <option value="domain" data-i18n="Ganze Domain, auch Nachbar-Unterdomains">Ganze Domain, auch Nachbar-Unterdomains</option>
+                    <option value="never" data-i18n="Nie vorschlagen">Nie vorschlagen</option>
                 </select>
             </div>
-            <div class="field-hint">Gilt nur in diesem Browser.</div>
+            <div class="field-hint" data-i18n="Gilt nur in diesem Browser.">Gilt nur in diesem Browser.</div>
         </div>
         </div>
     </div>
     <div class="detail-ft">
         <div class="detail-fill-warn" id="detailFillWarn" role="alert"></div>
-        <button class="detail-fill" id="btnDetailFill">Auf dieser Seite ausf&uuml;llen</button>
-        <div class="detail-readonly" id="detailReadonly">Nur Leserecht im Team &ndash; Bearbeiten und L&ouml;schen sind nicht m&ouml;glich.</div>
+        <button class="detail-fill" id="btnDetailFill" data-i18n="Auf dieser Seite ausfüllen">Auf dieser Seite ausfüllen</button>
+        <div class="detail-readonly" id="detailReadonly" data-i18n="Nur Leserecht im Team – Bearbeiten und Löschen sind nicht möglich.">Nur Leserecht im Team – Bearbeiten und Löschen sind nicht möglich.</div>
         <div class="detail-actions" id="detailActions">
-            <button class="detail-action" id="btnDetailEdit">Bearbeiten</button>
-            <button class="detail-action danger" id="btnDetailDelete">L&ouml;schen</button>
+            <button class="detail-action" id="btnDetailEdit" data-i18n="Bearbeiten">Bearbeiten</button>
+            <button class="detail-action danger" id="btnDetailDelete" data-i18n="Löschen">Löschen</button>
         </div>
-        <div class="detail-keys" id="detailKeys"><kbd>U</kbd> Benutzer &middot; <kbd>P</kbd> Passwort<span id="detailKeysTotp"> &middot; <kbd>T</kbd> 2FA</span> &middot; <kbd>Esc</kbd> zur&uuml;ck</div>
+        <div class="detail-keys" id="detailKeys"><kbd>U</kbd> <span data-i18n="Benutzer">Benutzer</span> &middot; <kbd>P</kbd> <span data-i18n="Passwort">Passwort</span><span id="detailKeysTotp"> &middot; <kbd>T</kbd> 2FA</span> &middot; <kbd>Esc</kbd> <span data-i18n="zurück">zurück</span></div>
     </div>
 </div>
 
@@ -410,37 +410,37 @@ body.standalone { width: auto; min-width: 360px; }
         <div class="lock-icon">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         </div>
-        <div class="lock-title">Tresor gesperrt</div>
-        <div class="lock-sub">Mit deinem Tresor-PIN entsperren</div>
-        <input class="lock-input" id="lockPin" type="password" inputmode="numeric" placeholder="PIN" aria-label="Tresor-PIN" autocomplete="off">
-        <button class="lock-btn" id="lockSubmit">Entsperren</button>
-        <button class="lock-btn secondary" id="lockDevice" style="display:none;">Mit Ger&auml;t entsperren</button>
+        <div class="lock-title" data-i18n="Tresor gesperrt">Tresor gesperrt</div>
+        <div class="lock-sub" data-i18n="Mit deinem Tresor-PIN entsperren">Mit deinem Tresor-PIN entsperren</div>
+        <input class="lock-input" id="lockPin" type="password" inputmode="numeric" placeholder="PIN" aria-label="Tresor-PIN" data-i18n-aria-label="Tresor-PIN" autocomplete="off">
+        <button class="lock-btn" id="lockSubmit" data-i18n="Entsperren">Entsperren</button>
+        <button class="lock-btn secondary" id="lockDevice" style="display:none;" data-i18n="Mit Gerät entsperren">Mit Gerät entsperren</button>
         <div class="lock-msg" id="lockMsg" role="alert"></div>
-        <div class="lock-links"><button class="link-btn quiet" id="btnLockOptions">Einstellungen</button></div>
+        <div class="lock-links"><button class="link-btn quiet" id="btnLockOptions" data-i18n="Einstellungen">Einstellungen</button></div>
     </div>
 </div>
 
 <!-- Ersteinrichtung: noch nicht verbunden oder Anmeldung abgelaufen -->
 <div id="setupPanel">
     <div class="setup-body">
-        <div class="setup-title">Mit OpenNIT verbinden</div>
-        <div class="setup-sub" id="setupSub">Trag die Adresse deiner OpenNIT-Instanz ein und melde dich an. Danach stehen deine Zugangsdaten hier bereit.</div>
+        <div class="setup-title" data-i18n="Mit OpenNIT verbinden">Mit OpenNIT verbinden</div>
+        <div class="setup-sub" id="setupSub" data-i18n="Trag die Adresse deiner OpenNIT-Instanz ein und melde dich an. Danach stehen deine Zugangsdaten hier bereit.">Trag die Adresse deiner OpenNIT-Instanz ein und melde dich an. Danach stehen deine Zugangsdaten hier bereit.</div>
         <div class="f">
-            <label class="f-lbl" for="setupUrl">Adresse der OpenNIT-Instanz</label>
+            <label class="f-lbl" for="setupUrl" data-i18n="Adresse der OpenNIT-Instanz">Adresse der OpenNIT-Instanz</label>
             <input class="panel-input" id="setupUrl" type="url" placeholder="https://opennit.example.de" autocomplete="off" spellcheck="false">
         </div>
-        <button class="panel-save" id="btnSetupLogin">Mit OpenNIT anmelden</button>
+        <button class="panel-save" id="btnSetupLogin" data-i18n="Mit OpenNIT anmelden">Mit OpenNIT anmelden</button>
         <div class="panel-msg" id="setupMsg" role="alert"></div>
-        <div class="setup-foot"><button class="link-btn quiet" id="btnSetupOptions">Alle Einstellungen</button></div>
+        <div class="setup-foot"><button class="link-btn quiet" id="btnSetupOptions" data-i18n="Alle Einstellungen">Alle Einstellungen</button></div>
     </div>
 </div>
 
 <!-- Fuß -->
 <div class="ft" id="footer">
-    <button class="ft-primary" id="btnNew">Neuer Eintrag</button>
-    <button class="ft-btn" id="btnLock" style="display:none;">Sperren</button>
-    <button class="ft-btn" id="btnOptions">Einstellungen</button>
-    <a class="ft-btn ft-icon" id="btnOpen" target="_blank" title="Tresor im Browser öffnen" aria-label="Tresor im Browser öffnen">
+    <button class="ft-primary" id="btnNew" data-i18n="Neuer Eintrag">Neuer Eintrag</button>
+    <button class="ft-btn" id="btnLock" style="display:none;" data-i18n="Sperren">Sperren</button>
+    <button class="ft-btn" id="btnOptions" data-i18n="Einstellungen">Einstellungen</button>
+    <a class="ft-btn ft-icon" id="btnOpen" target="_blank" title="Tresor im Browser öffnen" data-i18n-title="Tresor im Browser öffnen" aria-label="Tresor im Browser öffnen" data-i18n-aria-label="Tresor im Browser öffnen">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
     </a>
 </div>

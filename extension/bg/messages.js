@@ -23,6 +23,7 @@ import { fillTab, takePendingFill, probeReply } from './fill.js';
 import { scheduleClipClear } from './clipboard.js';
 import { openFromPage, openCapture, keyFromPage, closeFromPage, hello, sizeFromFrame, faviconForFrame, actFromFrame, copyAndShowTotp } from './inpage.js';
 import { emit, session } from './store.js';
+import { t } from '../lib/i18n.js';
 
 const OWN = 'chrome-extension://' + chrome.runtime.id + '/';
 
@@ -149,7 +150,7 @@ export function listen(ready) {
             if (who === 'none' || !h || !h[who]) { sendResponse(ERR.denied()); return; }
         }
         if (!h) return;
-        Promise.resolve(ready).then(() => h.run(msg, sender)).then(sendResponse, () => sendResponse({ ok: false, error: 'Interner Fehler.' }));
+        Promise.resolve(ready).then(() => h.run(msg, sender)).then(sendResponse, () => sendResponse({ ok: false, error: t('Interner Fehler.') }));
         return true;
     });
 }
