@@ -5,6 +5,8 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-25
+
 ### Sicherheit
 - **Elemente auf der Webseite in einem eigenen Rahmen der Erweiterung:** Vorschlagsliste, Speichern-Hinweis,
   Passkey-Dialog und Meldungen laufen jetzt in einem Rahmen mit der Herkunft der Erweiterung. Die Webseite

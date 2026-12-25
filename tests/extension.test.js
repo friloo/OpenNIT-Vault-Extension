@@ -639,7 +639,9 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     ok('Einstellungen: Wechseln macht B aktiv', await until(async () => (await send({ type: 'INSTANCES' })).active === bInst.id && (await ext.inputValue('#serverUrl')) === apiB));
     ext.once('dialog', d => d.accept());
     const revBefore = calls.filter(c => c.p === '/oauth/revoke').length;
-    // (der Hintergrunddienst darf den Schlüssel von B inzwischen erneuert haben)
+    // Nach dem Wechsel erneuert der Hintergrunddienst den Schlüssel von B. Erst wenn das
+    // erledigt ist, steht fest, welcher Schlüssel widerrufen werden muss.
+    await until(async () => (await ext.evaluate(() => chrome.storage.session.get(['accessFor']))).accessFor === apiB);
     const tokenB = (await ext.evaluate(() => chrome.storage.local.get(['apiRefreshToken']))).apiRefreshToken;
     await ext.click(`#instanceList .device-row[data-id="${bInst.id}"] [data-act="remove"]`);
     ok('Einstellungen: Entfernen widerruft die Anmeldung und macht A aktiv', await until(async () => { const s = await send({ type: 'INSTANCES' }); return s.list.length === 1 && s.active === a.id && calls.filter(c => c.p === '/oauth/revoke').length === revBefore + 1 && new URLSearchParams(calls.filter(c => c.p === '/oauth/revoke').pop().body).get('token') === tokenB; }), await send({ type: 'INSTANCES' }));

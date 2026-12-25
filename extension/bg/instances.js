@@ -241,10 +241,13 @@ export async function logoutInstance(id) {
     const known = before.list.find(i => i.id === which);
     if (!known) return { ok: true };
     await revoke(known);    // außerhalb der Reihe; danach wird neu gelesen
-    return serial(async () => {
+    let later = null;
+    const r = await serial(async () => {
         const { list, active } = await load();
         const inst = list.find(i => i.id === which);
         if (!inst) return { ok: true };
+        // Wurde der Schlüssel inzwischen erneuert, gilt beim Server der neue: auch ihn widerrufen.
+        if (inst.refreshToken && inst.refreshToken !== known.refreshToken) later = { serverUrl: inst.serverUrl, refreshToken: inst.refreshToken };
         inst.refreshToken = ''; inst.refreshExpiresAt = 0;
         if (active && active.id === inst.id) {
             await commit(list, inst);
@@ -254,6 +257,8 @@ export async function logoutInstance(id) {
         }
         return { ok: true };
     });
+    if (later) await revoke(later);
+    return r;
 }
 
 /** Entfernt eine Instanz samt Anmeldung und ihren Einstellungen je Eintrag. */
@@ -262,9 +267,13 @@ export async function removeInstance(id) {
     const known = before.list.find(i => i.id === id);
     if (!known) return { ok: true };
     await revoke(known);    // außerhalb der Reihe; danach wird neu gelesen
-    return serial(async () => {
+    let later = null;
+    const r = await serial(async () => {
         const { list, active } = await load();
-        if (!list.some(i => i.id === id)) return { ok: true };
+        const gone = list.find(i => i.id === id);
+        if (!gone) return { ok: true };
+        // Wurde der Schlüssel inzwischen erneuert, gilt beim Server der neue: auch ihn widerrufen.
+        if (gone.refreshToken && gone.refreshToken !== known.refreshToken) later = { serverUrl: gone.serverUrl, refreshToken: gone.refreshToken };
         const rest = list.filter(i => i.id !== id);
         const extra = await perEntryWithout(id);
         if (active && active.id === id) {
@@ -275,6 +284,8 @@ export async function removeInstance(id) {
         }
         return { ok: true };
     });
+    if (later) await revoke(later);
+    return r;
 }
 
 /** Merkt sich den Namen, den die aktive Instanz von sich nennt. */
@@ -300,8 +311,9 @@ export async function noteInstanceName(name) {
  * @param {any} data  Antwort des Servers, oder null wenn er ablehnte
  * @return {Promise<string|null>}  Zugangstoken für cfg.serverUrl, oder null
  */
-export function settleRefresh(cfg, data) {
-    return serial(async () => {
+export async function settleRefresh(cfg, data) {
+    let orphan = null;
+    const token = await serial(async () => {
         const now = await local.get(['serverUrl', 'apiRefreshToken', 'instances']);
         if (now.serverUrl !== cfg.serverUrl || now.apiRefreshToken !== cfg.apiRefreshToken) {
             const list = Array.isArray(now.instances) ? now.instances : [];
@@ -310,6 +322,10 @@ export function settleRefresh(cfg, data) {
                 inst.refreshToken = data ? data.refresh_token : '';
                 inst.refreshExpiresAt = data ? Date.now() + (data.refresh_expires_in || 0) * 1000 : 0;
                 await local.set({ instances: list });
+            } else if (data && data.refresh_token) {
+                // Inzwischen abgemeldet oder entfernt: Der frische Schlüssel gehört niemandem
+                // mehr und wird beim Server widerrufen, statt dort gültig liegen zu bleiben.
+                orphan = { serverUrl: cfg.serverUrl, refreshToken: data.refresh_token };
             }
             return null;
         }
@@ -330,4 +346,6 @@ export function settleRefresh(cfg, data) {
         });
         return data.access_token;
     });
+    if (orphan) await revoke(orphan);
+    return token;
 }
