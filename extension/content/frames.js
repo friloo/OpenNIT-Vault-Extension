@@ -36,11 +36,13 @@ var VaultFrames = (function () {
         Object.keys(props).forEach(k => host.style.setProperty(k, props[k], 'important'));
         ownStyle.set(host, host.getAttribute('style') || '');
     }
-    /** Hat die Seite die Hülle angefasst? */
+    /**
+     * Hat die Seite die Hülle angefasst? Es zählen Lage im Dokument und Aussehen. Weitere
+     * Attribute (wie sie andere Erweiterungen an Elemente hängen) richten gegen die
+     * Angaben im Element nichts aus und gelten nicht als Eingriff.
+     */
     function tampered(host) {
-        if (host.parentNode !== rootEl()) return true;
-        if (host.getAttribute('style') !== ownStyle.get(host)) return true;
-        return host.attributes.length !== 1;
+        return host.parentNode !== rootEl() || host.getAttribute('style') !== ownStyle.get(host);
     }
     function send(msg) {
         try { chrome.runtime.sendMessage(msg, () => { void chrome.runtime.lastError; }); } catch (e) { /* Erweiterung neu geladen */ }
@@ -115,7 +117,7 @@ var VaultFrames = (function () {
         open.set(token, handle);
         // Fasst die Seite die Hülle an, verschwindet der Rahmen.
         watcher = new MutationObserver(() => { if (tampered(host)) handle.remove(); });
-        watcher.observe(host, { attributes: true });
+        watcher.observe(host, { attributes: true, attributeFilter: ['style'] });
         watcher.observe(rootEl(), { childList: true });
         // Ein Dialog übernimmt die Tastatur; Liste und Hinweis lassen den Fokus im Feld.
         if (kind === 'modal') setTimeout(() => { try { frame.focus(); } catch (e) { /* ignore */ } }, 50);

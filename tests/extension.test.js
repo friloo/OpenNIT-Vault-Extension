@@ -171,6 +171,10 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     await lf.locator('.vi').first().click();
     await sleep(300);
     ok('Klick ohne Verweilen füllt nichts aus und fragt nach', (await reg.inputValue('#pw')) === '' && /Erneut klicken/.test(await rootText(lf) || ''), await rootText(lf));
+    // Ein fremdes Attribut an der Hülle (wie es andere Erweiterungen setzen) stört nicht
+    await reg.evaluate(() => document.documentElement.lastElementChild.setAttribute('data-fremd', '1'));
+    await sleep(200);
+    ok('Fremdes Attribut an der Hülle: die Liste bleibt', await listShown(reg));
     // Fasst ein Skript der Seite die Hülle an, verschwindet die Liste
     await reg.evaluate(() => document.documentElement.lastElementChild.style.setProperty('opacity', '0', 'important'));
     ok('Von der Seite veränderte Hülle: die Liste verschwindet', await until(async () => !(await listShown(reg))));

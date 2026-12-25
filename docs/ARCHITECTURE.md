@@ -112,8 +112,8 @@ Inhaltsskript            Hintergrunddienst                    Rahmen der Erweite
 - **Verweilen.** Ein einzelner Klick genügt nur, wenn der Zeiger schon 150 ms im Rahmen war. Schiebt die
   Seite die Liste erst im Moment des Klicks unter den Zeiger, fragt die Zeile nach; der zweite Klick zählt
   frühestens 350 ms später und nur, wenn das Element dann sicher zu sehen ist.
-- **Hülle.** Verändert ein Skript der Seite die Hülle (anderes Aussehen, weitere Attribute, andere Stelle im
-  Dokument), entfernt das Inhaltsskript den Rahmen. Die Wurzel des Dokuments holt es über den Getter des
+- **Hülle.** Verändert ein Skript der Seite die Hülle (anderes Aussehen, andere Stelle im Dokument),
+  entfernt das Inhaltsskript den Rahmen. Die Wurzel des Dokuments holt es über den Getter des
   Browsers, damit ein Element namens `documentElement` sie nicht überdeckt.
 - **Tastatur.** Drückt der Nutzer im Feld der Seite eine Pfeiltaste, gibt das Inhaltsskript dem Rahmen den
   Fokus. Pfeiltasten, Enter und Esc verarbeitet der Rahmen selbst; der Hintergrunddienst reicht keine Tasten
