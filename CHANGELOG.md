@@ -5,6 +5,8 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
 
 ## [Unreleased]
 
+## [2.10.1] - 2026-12-25
+
 ### Sicherheit
 - **Kontextmenü prüft beim Klick:** Passwort, Benutzername oder 2FA-Code werden nur eingefügt, wenn der
   Eintrag zur Adresse des Feldes passt und die Seite nicht unverschlüsselt ist. Sonst öffnet sich das Popup.
