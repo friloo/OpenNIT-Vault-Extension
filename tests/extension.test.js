@@ -30,7 +30,10 @@ const FORM_NEW   = '<!doctype html><title>Registrierung</title><form><input id="
 const FORM_OTP   = '<!doctype html><title>Zweiter Schritt</title><form><input id="code" autocomplete="one-time-code" inputmode="numeric"></form>';
 const FORM_USER  = '<!doctype html><title>Erster Schritt</title><form><input id="user" name="username" autocomplete="username"></form>';
 // Schalter, mit denen der Testserver ausfällt
-const fail = { lock: false, token: false, unlockDrop: false };
+const fail = { lock: false, token: false, unlockDrop: false, oldApi: false };
+// Server ab Stand 5: Die Entsperrung gilt nur mit dem Geheimnis, das er dabei ausgibt.
+let secret = '', secretNo = 0;
+const issued = {};
 const pageFrame  = () => `<!doctype html><title>Portal</title><h1>Portal</h1><iframe id="f" src="http://sso.test:${port}/login" width="420" height="220"></iframe>`;
 
 const site = host => `http://${host}:${port}`;
@@ -63,14 +66,26 @@ const server = http.createServer((q, r) => {
             return r.end(FORM_LOGIN);
         }
         const p = u.pathname.replace('/api/vault/extension', '');
-        calls.push({ m: q.method, p, body, h: q.headers.host });
+        calls.push({ m: q.method, p, body, h: q.headers.host, u: q.headers['x-vault-unlock'] || '' });
         if (p === '/oauth/revoke') return json({ ok: true });
         if (p === '/oauth/token') return fail.token ? json({ error: 'bad gateway' }, 502) : json({ access_token: 'acc', refresh_token: 'ref2', expires_in: 600, refresh_expires_in: 86400 });
-        if (p === '/status') return json({ ok: true, user: 'Max Mustermann', app_name: 'Testinstanz', api_version: 4, device_keys: 0, pin_enabled: true });
+        if (p === '/status') return json({ ok: true, user: 'Max Mustermann', app_name: 'Testinstanz', api_version: fail.oldApi ? 4 : 5, device_keys: 0, pin_enabled: true });
         // unlockDrop: Die Anfrage kommt an, die Antwort geht verloren.
-        if (p === '/unlock') { unlocked = true; if (fail.unlockDrop) return q.socket.destroy(); return json({ ok: true }); }
-        if (p === '/lock') { if (fail.lock) return json({ error: 'nicht erreichbar' }, 503); unlocked = false; return json({ ok: true }); }
-        if (!unlocked) return json({ error: 'locked' }, 423);
+        if (p === '/unlock') {
+            unlocked = true;
+            secret = !fail.oldApi && new URLSearchParams(body).get('session_bound') === '1' ? 'geheim-' + (++secretNo) + '-abcdefghijklmnopqrstuvwxyz' : '';
+            if (secret) issued[secret] = q.headers.host;
+            if (fail.unlockDrop) return q.socket.destroy();
+            return json(secret ? { ok: true, unlock_secret: secret } : { ok: true });
+        }
+        if (p === '/lock') { if (fail.lock) return json({ error: 'nicht erreichbar' }, 503); unlocked = false; secret = ''; return json({ ok: true }); }
+        if (!unlocked || (secret && q.headers['x-vault-unlock'] !== secret)) return json({ error: 'locked' }, 423);
+        if (p === '/device-keys') return json({ ok: true, keys: [] });
+        if (p === '/device-keys/register/begin') {
+            const pin = new URLSearchParams(body).get('pin') || '';
+            if (!pin) return json({ ok: false, pin_required: true, error: 'PIN erforderlich.' }, 400);
+            return json({ ok: false, error: 'PIN falsch.', lock_secs: 0 }, 401);
+        }
         if (p === '/entries' && q.method === 'GET') return json({ ok: true, entries: entries() });
         if (p === '/entries/health') return json({ ok: true, entries: {} });
         if (p === '/targets') return json({ ok: true, personal: { folders: [] }, teams: [] });
@@ -542,7 +557,7 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     await ext.bringToFront();
     await ext.reload();
     await ext.waitForSelector('#showBadge');
-    ok('Serverstand wird gemeldet', await until(async () => /Stand 4 – alle Funktionen/.test(await ext.textContent('#serverCompat'))));
+    ok('Serverstand wird gemeldet', await until(async () => /Stand 5 – alle Funktionen/.test(await ext.textContent('#serverCompat'))));
     await ext.uncheck('#showBadge');
     ok('Zähler abschaltbar', await badgeIs(''));
     await ext.check('#showBadge');
@@ -913,6 +928,61 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
         && !since5.some(c => c.h !== hostA && (c.p === '/lock' || c.p === '/oauth/token')), { addB, pendA, keyA, since5 });
     await send({ type: 'INSTANCE_REMOVE', id: addB.id });
     await send({ type: 'CHECK_STATUS' });
+    await send({ type: 'DO_UNLOCK', pin: '1234' });
+
+    // Server ab Stand 5: Die Entsperrung gilt nur zusammen mit einem Geheimnis, das allein im
+    // Sitzungsspeicher liegt. Kopierte Schlüssel von der Festplatte öffnen den Tresor dann nicht.
+    const sessGet = keys => ext.evaluate(k => chrome.storage.session.get(k), keys);
+    const un = (await sessGet(['unlock'])).unlock || {};
+    const mark6 = calls.length;
+    await send({ type: 'CLEAR_CACHE' });
+    const bound = await send({ type: 'GET_ENTRIES' });
+    const since6 = calls.slice(mark6);
+    ok('Entsperrung an die Sitzung gebunden: Jeder Aufruf trägt das Geheimnis', /^[A-Za-z0-9_-]{20,}$/.test(un.secret || '') && un.url === api
+        && Array.isArray(bound.entries) && bound.entries.length > 0 && since6.some(c => c.p === '/entries') && since6.every(c => c.u === un.secret), { un, since6 });
+    await ext.evaluate(() => chrome.storage.session.get(['unlock']).then(x => { const u = Object.assign({}, x.unlock); delete u.secret; return chrome.storage.session.set({ unlock: u }); }));
+    await send({ type: 'CLEAR_CACHE' });
+    await send({ type: 'GET_ENTRIES' });
+    ok('Ohne das Geheimnis gilt die Entsperrung am Server nicht: Die Erweiterung zeigt gesperrt', await until(async () => (await send({ type: 'GET_LOCK' })).unlocked === false));
+    ok('Das Geheimnis geht nur an die Instanz, die es ausgestellt hat', Object.keys(issued).length > 2 && calls.some(c => c.h !== hostA && c.p === '/status')
+        && calls.every(c => !c.u || issued[c.u] === c.h), calls.filter(c => c.u && issued[c.u] !== c.h));
+
+    // Gerät registrieren: Die PIN gehört dazu. Ein entsperrter Browser allein reicht nicht.
+    await send({ type: 'LOCK_NOW' });
+    await send({ type: 'DO_UNLOCK', pin: '1234' });
+    await ext.bringToFront();
+    await ext.reload();
+    await ext.waitForSelector('#btnDeviceRegister', { state: 'visible' });
+    const pinRowShown = await until(() => ext.isVisible('#deviceKeyPinRow'));
+    const beginCalls = () => calls.filter(c => c.p === '/device-keys/register/begin');
+    const begin0 = beginCalls().length;
+    await ext.click('#btnDeviceRegister');
+    ok('Gerät registrieren: Ohne PIN geht keine Anfrage an den Server', pinRowShown && await until(async () => /PIN eingeben/.test(await ext.textContent('#deviceKeyMsg'))) && beginCalls().length === begin0);
+    await ext.fill('#deviceKeyPin', '0000');
+    await ext.click('#btnDeviceRegister');
+    ok('Gerät registrieren: Die PIN geht mit, eine falsche wird abgelehnt und das Feld geleert', await until(async () => /PIN falsch/.test(await ext.textContent('#deviceKeyMsg')))
+        && new URLSearchParams((beginCalls().pop() || {}).body).get('pin') === '0000' && (await ext.inputValue('#deviceKeyPin')) === '', beginCalls().slice(-1));
+
+    // Älterer Server (Stand 4): kein Geheimnis, keine PIN-Abfrage, alles Übrige wie bisher.
+    await send({ type: 'LOCK_NOW' });
+    fail.oldApi = true;
+    await send({ type: 'CHECK_STATUS' });
+    await send({ type: 'DO_UNLOCK', pin: '1234' });
+    const unOld = (await sessGet(['unlock'])).unlock || {};
+    const mark7 = calls.length;
+    await send({ type: 'CLEAR_CACHE' });
+    const oldEntries = await send({ type: 'GET_ENTRIES' });
+    ok('Älterer Server: Entsperren und Abrufen ohne Geheimnis wie bisher', !unOld.secret && Array.isArray(oldEntries.entries) && oldEntries.entries.length > 0
+        && calls.slice(mark7).every(c => !c.u), { unOld });
+    await ext.reload();
+    await ext.waitForSelector('#btnDeviceRegister', { state: 'visible' });
+    ok('Älterer Server: Die Einstellungen nennen, was ohne Update fehlt, und fragen keine PIN ab', await until(async () => /Stand 4, benötigt 5/.test(await ext.textContent('#serverCompat')))
+        && !(await ext.isVisible('#deviceKeyPinRow')), await ext.textContent('#serverCompat'));
+    await send({ type: 'LOCK_NOW' });
+    fail.oldApi = false;
+    await send({ type: 'CHECK_STATUS' });
+    await ext.reload();
+    await ext.waitForSelector('#showBadge');
     await send({ type: 'DO_UNLOCK', pin: '1234' });
 
     await ext.bringToFront();

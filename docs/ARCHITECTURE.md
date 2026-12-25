@@ -227,7 +227,8 @@ entsperren, Eintrag geschrieben, Einstellung umgeschaltet). Gesperrt oder abgesc
 
 Alle Endpunkte unter `/api/vault/extension/` mit `Authorization: Bearer <token>`:
 
-- `GET  /status` – zusätzlich `api_version` (Stand der Schnittstelle; neue Funktionen ab 2. Die Erweiterung kennt Stand 4, OpenNIT liefert derzeit Stand 3; was Stand 4 braucht, blendet die Erweiterung bis dahin aus)
+- `GET  /status` – zusätzlich `api_version` (Stand der Schnittstelle; neue Funktionen ab 2. Die Erweiterung kennt
+  Stand 5; was ein älterer Server nicht kann, blendet sie aus und nennt es in den Einstellungen)
 - `GET  /entries` – Liste (Titel, Benutzer, URL, Notizen, `has_totp`, `favicon_domain`, `has_favicon`, `can_write`,
   `folder_id`/`folder_name`, `expires_at`, `updated_at`, `field_count`, `passkey_count`)
 - `GET  /entries/health` – je Eintrag `weak` / `reused` (serverseitig bewertet, keine Passwörter in der Antwort)
@@ -236,7 +237,7 @@ Alle Endpunkte unter `/api/vault/extension/` mit `Authorization: Bearer <token>`
 - `POST /entries/{id}/password/check` – stimmt ein Passwort mit dem gespeicherten überein? (nur `match`, kein Klartext)
 - `POST /entries/{id}/favorite` – Favorit umschalten; `GET /entries` liefert `favorite` und `last_used_at` (Server ≥ 3)
 - `GET /device-keys` · `POST /device-keys/register/begin|complete` · `POST /device-keys/{id}/delete` – Geräteschlüssel
-  für das Entsperren (Registrieren nur entsperrt); `POST /unlock/device/begin` · `POST /unlock/device` – Entsperren per
+  für das Entsperren (Registrieren nur entsperrt, ab Server 5 zusätzlich mit `pin` in `register/begin`); `POST /unlock/device/begin` · `POST /unlock/device` – Entsperren per
   Signatur, gleiches Fenster wie beim PIN
 - `GET  /passkeys?rp_id=` · `POST /passkeys` · `POST /passkeys/{id}/assert` · `POST /passkeys/{id}/delete` · `GET /entries/{id}/passkeys`
   – Passkeys: Der Server erzeugt das Schlüsselpaar und signiert (`authData || clientDataHash`, ES256, Zähler 0,
@@ -255,6 +256,9 @@ Alle Endpunkte unter `/api/vault/extension/` mit `Authorization: Bearer <token>`
 - `POST /entries/{id}/restore` – Eintrag aus dem Papierkorb zurückholen (Server ≥ 4)
 - `GET  /status` – Token gültig? + `pin_enabled` / `pin_lock_secs`
 - `POST /unlock` – Tresor-PIN verifizieren + serverseitiges Entsperr-Fenster für den Token setzen
+  Ab Server 5 mit `session_bound=1` (auch bei `/unlock/device`): Die Antwort trägt `unlock_secret`. Der Server
+  merkt sich nur dessen Hash und lässt die Entsperrung allein mit der Kopfzeile `X-Vault-Unlock` gelten. Die
+  Erweiterung hält das Geheimnis im Sitzungsspeicher und schickt es nur an die Instanz, die es ausgestellt hat.
 - `POST /lock` – Token sofort wieder sperren (Entsperr-Fenster zurücksetzen)
 - `GET  /oauth/authorize` · `POST /oauth/authorize` – SSO-Anmeldung/Zustimmung (Session, PKCE)
 - `POST /oauth/token` – Authorization-Code- bzw. Refresh-Grant (öffentlich, PKCE) → Access/Refresh
@@ -320,6 +324,11 @@ Damit das Fenster am Server nicht länger offen bleibt, als der Nutzer annimmt (
   zeigt. Auch dann steht ein Vermerk, und es wird nachgesperrt.
 - „Bis der Browser geschlossen wird" endet auch mit dem letzten Fenster, wenn der Browser im Hintergrund
   weiterläuft.
+- Ab Server-Stand 5 ist die Entsperrung an ein Geheimnis gebunden, das nur im Sitzungsspeicher liegt. Mit
+  dem Schließen des Browsers ist es weg; Schlüssel, die jemand von der Festplatte kopiert, öffnen den Tresor
+  dann nicht, auch wenn das Fenster am Server noch läuft.
+- Ab Server-Stand 5 verlangt das Registrieren eines Geräteschlüssels die PIN. Ein entsperrter Browser allein
+  reicht nicht, um ein fremdes Gerät zu hinterlegen.
 - Ein offenes Popup verwirft, was es geladen hat, sobald die Entsperrung endet, und zeigt die Sperrseite.
   Die Sperrseite nennt die Adresse des Servers, an den die PIN geht.
 - Läuft die Zeit ab, zieht ein Wecker den Stand nach: Zähler, Kontextmenü und Zwischenspeicher werden geleert.

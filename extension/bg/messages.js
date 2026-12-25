@@ -92,7 +92,8 @@ export const MESSAGES = {
         return { insecure: !!e && await insecureFor(e, msg.url || '') };
     }),
     DEVICE_KEYS: ext(() => apiCall('/api/vault/extension/device-keys')),
-    DEVICE_KEY_BEGIN: ext(() => apiCall('/api/vault/extension/device-keys/register/begin', postOpts(''))),
+    // Server ab Stand 5 verlangen hier die PIN: Ein entsperrter Browser allein soll kein Gerät hinterlegen können.
+    DEVICE_KEY_BEGIN: ext(msg => apiCall('/api/vault/extension/device-keys/register/begin', postOpts(formBody({ pin: String(msg.pin || '').slice(0, 64) })))),
     DEVICE_KEY_COMPLETE: ext(msg => apiCall('/api/vault/extension/device-keys/register/complete', postOpts(formBody(msg.data || {})))),
     DEVICE_KEY_DELETE: ext(msg => apiCall(`/api/vault/extension/device-keys/${msg.id}/delete`, postOpts(''))),
     UNLOCK_DEVICE_BEGIN: ext(() => unlockDeviceBegin()),

@@ -250,7 +250,9 @@ export async function apiCall(path, opts = {}) {
         if (res.status === 423) { await onServerLocked(); return ERR.locked(); }
         const data = await res.json().catch(() => ({}));
         if (data && data.ok) return data;
-        return { ok: false, error: (data && data.error) || ('HTTP ' + res.status) };
+        const out = { ok: false, error: (data && data.error) || ('HTTP ' + res.status) };
+        if (data && data.pin_required) out.pinRequired = true;
+        return out;
     } catch (e) { return ERR.network(); }
 }
 

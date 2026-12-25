@@ -16,6 +16,12 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
   Hintergrund weiterläuft (macOS, Apps im Hintergrund).
 - **Offenes Popup nach einer Sperre:** Ein Popup, das beim Sperren oder beim Ablauf der Frist noch offen
   ist, verwirft alles Geladene und zeigt die Sperrseite. Die Sperrseite nennt den Server, an den die PIN geht.
+- **Entsperrung an die Browser-Sitzung gebunden** (mit OpenNIT ab Schnittstelle 5): Beim Entsperren gibt der
+  Server ein Geheimnis aus, das nur bis zum Schließen des Browsers existiert. Wer Schlüssel von der Festplatte
+  kopiert, kommt damit nicht in einen Tresor, der am Server noch als entsperrt gilt.
+- **Gerät registrieren nur mit PIN** (mit OpenNIT ab Schnittstelle 5): „Dieses Gerät registrieren" fragt die
+  Tresor-PIN ab. Ein kurz unbeaufsichtigter, entsperrter Browser reicht nicht mehr, um ein fremdes Gerät zu
+  hinterlegen.
 - **Anmeldung bei mehreren Instanzen:** Nennt die Antwort ihren Aussteller, muss es der Server sein, bei
   dem die Anmeldung begann. Wirksam wird das mit einem OpenNIT, das den Aussteller mitschickt.
 - **„Passwort aktualisieren?" nur für die Domain, auf der du den Eintrag benutzt hast.** Hängt jemand
@@ -40,6 +46,8 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
 - **Mindestversion des Browsers: 130.** Ältere Versionen setzen einzelne Schutzmechanismen nicht
   zuverlässig um.
 - Datenschutzerklärung und Store-Angaben nennen jetzt genau, was an die eigene Instanz geht.
+- Die Einstellungen nennen, welche Schutzmechanismen fehlen, solange der Server noch Schnittstelle 4 hat.
+  Alles Übrige läuft mit älteren Servern wie bisher.
 
 ## [2.10.0] - 2026-12-25
 

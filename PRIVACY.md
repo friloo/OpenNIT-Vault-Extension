@@ -23,7 +23,7 @@ technisches Client-Werkzeug ohne eigenen Server.
 | **Hier benutzte Einträge** (Nummer des Eintrags und die Domains, die er dabei nannte) | Nur für solche Einträge wird nach einer Anmeldung geprüft, ob sich das Passwort geändert hat | lokal (`chrome.storage.local`), nur in diesem Browser |
 | **Ausstehende Sperren** (Server-Adresse und Zeitpunkt) | Eine Sperre, die den Server nicht erreicht hat, wird nachgeholt | lokal (`chrome.storage.local`), höchstens 12 Stunden |
 | **Seiten, für die nie gespeichert werden soll** (Hostnamen) | „Nie für diese Seite" im Speichern-Hinweis | lokal (`chrome.storage.local`) |
-| **Entsperr-Status** | Merkt, ob die PIN-Sperre entsperrt ist | Sitzungsspeicher (`chrome.storage.session`, wird beim Schließen des Browsers gelöscht) |
+| **Entsperr-Status** (samt einem Geheimnis, das die Instanz beim Entsperren ausgibt) | Merkt, ob die PIN-Sperre entsperrt ist; ohne das Geheimnis gilt die Entsperrung am Server nicht | Sitzungsspeicher (`chrome.storage.session`, wird beim Schließen des Browsers gelöscht) |
 | **Adressen mit Eintrag** (nur Hostnamen, ohne Titel oder Benutzernamen) | Der Hinweis „Tresor gesperrt" erscheint nur auf Seiten, für die es einen Eintrag gibt | Sitzungsspeicher (`chrome.storage.session`, wird beim Schließen des Browsers und beim Abmelden gelöscht) |
 | **Beim Anmelden eingegebene Zugangsdaten** | Angebot „Passwort speichern?" nach einer Anmeldung | Sitzungsspeicher, höchstens 90 Sekunden bis zu deiner Entscheidung; gespeichert wird nur auf deinen Klick, und dann in deiner Instanz |
 | **Vormerkung für den 2FA-Code** (Nummer des Eintrags je Tab) | Der Code liegt für den zweiten Anmeldeschritt bereit | Sitzungsspeicher, höchstens 5 Minuten |

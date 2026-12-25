@@ -31,11 +31,19 @@ export async function lockState() {
     const [s, unlocked] = await Promise.all([lockSettings(), isUnlocked()]);
     return { required: lockRequired(s), unlocked };
 }
-async function setUnlockedLocal(dur) {
+/** Das Geheimnis, das der Server zur Entsperrung ausgibt: nur Zeichen, die in eine Kopfzeile dürfen. */
+function unlockSecret(v) {
+    return typeof v === 'string' && /^[A-Za-z0-9_-]{20,200}$/.test(v) ? v : '';
+}
+async function setUnlockedLocal(dur, secret) {
+    /** @type {{sticky?: boolean, until?: number, secret?: string, url?: string}} */
     const unlock = (String(dur) === 'session') ? { sticky: true } : { until: Date.now() + durationSecs(dur) * 1000 };
+    const c = await local.get(['serverUrl']);
+    // Ab Server-Stand 5: Ohne dieses Geheimnis gilt die Entsperrung am Server nicht. Es liegt nur
+    // im Sitzungsspeicher und ist mit dem Schließen des Browsers weg.
+    if (unlockSecret(secret) && c.serverUrl) { unlock.secret = unlockSecret(secret); unlock.url = String(c.serverUrl); }
     await session.set({ unlock });
     // Eine frische Entsperrung ersetzt eine Sperre, die noch nachzuholen war.
-    const c = await local.get(['serverUrl']);
     if (c.serverUrl) await setPending(c.serverUrl, false);
     // Läuft die Zeit ab, soll das überall ankommen (Zähler, Kontextmenü, Zwischenspeicher).
     if (unlock.until) chrome.alarms.create(EXPIRE_ALARM, { when: unlock.until + 500 });
@@ -171,10 +179,11 @@ export async function doUnlock(pin) {
         const body = new URLSearchParams();
         body.append('pin', pin);
         body.append('duration_secs', String(durationSecs(dur)));
+        body.append('session_bound', '1');
         const res = await apiFetch('/api/vault/extension/unlock', postOpts(body.toString()));
         if (!res) return ERR.notConfigured();
         const data = await res.json().catch(() => ({}));
-        if (data.ok) { await setUnlockedLocal(dur); return { ok: true }; }
+        if (data.ok) { await setUnlockedLocal(dur, data.unlock_secret); return { ok: true }; }
         return { ok: false, error: data.error || t('PIN falsch.'), lockSecs: data.lock_secs || 0 };
     } catch (e) {
         // Die Anfrage kann angekommen sein, obwohl die Antwort fehlt: beim Server sperren.
@@ -195,10 +204,10 @@ export async function unlockDevice(assertion) {
     const s = await lockSettings();
     const dur = s.lockDuration || '15';
     try {
-        const res = await apiFetch('/api/vault/extension/unlock/device', postOpts(formBody(Object.assign({}, assertion || {}, { duration_secs: durationSecs(dur) }))));
+        const res = await apiFetch('/api/vault/extension/unlock/device', postOpts(formBody(Object.assign({}, assertion || {}, { duration_secs: durationSecs(dur), session_bound: 1 }))));
         if (!res) return ERR.notConfigured();
         const data = await res.json().catch(() => ({}));
-        if (data.ok) { await setUnlockedLocal(dur); emit('device-unlocked'); return { ok: true }; }
+        if (data.ok) { await setUnlockedLocal(dur, data.unlock_secret); emit('device-unlocked'); return { ok: true }; }
         return { ok: false, error: data.error || t('Entsperrung fehlgeschlagen.') };
     } catch (e) {
         await maybeOpenAtServer();

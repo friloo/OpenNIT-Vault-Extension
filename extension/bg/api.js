@@ -109,6 +109,10 @@ export async function apiFetch(path, opts = {}) {
     // Inzwischen eine andere Instanz: Die Antwort würde niemandem mehr nützen.
     if ((await getServerUrl()) !== access.serverUrl) return null;
     const headers = Object.assign({}, opts.headers, { 'Authorization': 'Bearer ' + access.token });
+    // Server ab Stand 5 binden die Entsperrung an ein Geheimnis, das nur im Sitzungsspeicher
+    // liegt. Es geht ausschließlich an die Instanz, die es ausgestellt hat.
+    const u = (await session.get(['unlock'])).unlock;
+    if (u && u.secret && u.url === access.serverUrl) headers['X-Vault-Unlock'] = u.secret;
     return fetch(access.serverUrl + path, Object.assign({}, opts, { headers }));
 }
 
