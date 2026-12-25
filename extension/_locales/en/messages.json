@@ -1,0 +1,8 @@
+{
+    "description": {
+        "message": "OpenNIT Vault – password manager with autofill for username, password and 2FA fields right in the browser."
+    },
+    "cmdFill": {
+        "message": "Fill in the login on the current page"
+    }
+}

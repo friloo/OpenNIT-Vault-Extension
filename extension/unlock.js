@@ -1,12 +1,15 @@
-'use strict';
-
 /*
  * Geräte-Entsperrung: Diese Seite läuft in einem eigenen kleinen Fenster, weil
  * WebAuthn ein normales Erweiterungsfenster braucht. Sie holt die Challenge
  * vom Worker, lässt das Gerät signieren und reicht die Antwort weiter; der
  * Server prüft und setzt das Entsperr-Fenster.
  */
+import { initI18n, t, translateDom } from './lib/i18n.js';
+
+/** @return {any} */
 function $(id) { return document.getElementById(id); }
+await initI18n();
+translateDom();
 function b64url(buf) {
     let s = '';
     new Uint8Array(buf).forEach(b => { s += String.fromCharCode(b); });

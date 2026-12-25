@@ -1,4 +1,7 @@
-'use strict';
+/*
+ * OpenNIT Vault – Popup
+ */
+import { initI18n, t, translateDom, locale } from './lib/i18n.js';
 
 let allEntries  = null;
 let pageMatches = [];
@@ -17,6 +20,7 @@ let editExpires = '';      // Ablaufdatum beim Öffnen des Formulars (Änderung 
 let fieldsTouched = false; // Zusatzfelder wurden geladen oder bearbeitet
 let fieldsBase  = '[]';    // Zusatzfelder beim Laden – gesendet wird nur eine Änderung
 let resumeForm  = false;   // nach dem Entsperren zurück ins Formular statt in die Liste
+let matchStale  = false;   // der Abgleich eines Eintrags wurde geändert
 let listStale   = false;   // im Eintrag hat sich etwas geändert, das die Liste zeigt
 const API_FEATURES = 2;
 const API_EXTRAS   = 4;    // Löschen rückgängig, Ablaufdatum und Zusatzfelder bearbeiten
@@ -68,6 +72,8 @@ async function init() {
         chrome.runtime.sendMessage({ type: 'OPEN_UNLOCK_WINDOW' }, () => window.close());
     });
     $('btnDetailDelete').addEventListener('click', deleteCurrentEntry);
+    $('detailMatch').addEventListener('change', saveMatchMode);
+    $('instSelect').addEventListener('change', switchInstance);
 
     // Lock-Screen
     $('lockSubmit').addEventListener('click', submitPin);
@@ -77,8 +83,38 @@ async function init() {
     boot();
 }
 
+// Mehrere Instanzen: Auswahl unter dem Kopf. Beim Wechsel sperrt der Hintergrunddienst
+// die bisherige und verwirft alles, was zu ihr gehört.
+function loadInstances() {
+    chrome.runtime.sendMessage({ type: 'INSTANCES' }, r => {
+        void chrome.runtime.lastError;
+        const list = (r && r.ok && r.list) || [];
+        const sel = $('instSelect');
+        $('instBar').style.display = list.length > 1 ? '' : 'none';
+        sel.innerHTML = '';
+        list.forEach(i => {
+            const o = document.createElement('option');
+            o.value = i.id;
+            o.textContent = (i.name ? i.name + ' · ' : '') + hostOf(i.serverUrl) + (i.loggedIn ? '' : ' (' + t('nicht angemeldet') + ')');
+            o.selected = i.id === r.active;
+            sel.appendChild(o);
+        });
+    });
+}
+function switchInstance() {
+    chrome.runtime.sendMessage({ type: 'INSTANCE_SWITCH', id: $('instSelect').value }, () => {
+        void chrome.runtime.lastError;
+        allEntries = null; pageMatches = []; entryIndex = {}; healthMap = null; targets = null;
+        $('hdUser').textContent = '';
+        setStatus('offline', t('Nicht verbunden'));
+        chrome.storage.local.get(['serverUrl'], cfg => { if (cfg.serverUrl) $('btnOpen').href = cfg.serverUrl + '/vault'; });
+        boot();
+    });
+}
+
 // Reihenfolge: Status (App/User/PIN) → Lock prüfen → Liste oder PIN-Schirm.
 function boot() {
+    loadInstances();
     chrome.runtime.sendMessage({ type: 'CHECK_STATUS' }, resp => {
         void chrome.runtime.lastError;
         // Ohne Adresse oder ohne gültige Anmeldung: Einrichtung direkt hier.
@@ -159,19 +195,14 @@ function startSetupLogin() {
         return;
     }
     $('btnSetupLogin').disabled = true;
-    chrome.storage.local.get(['serverUrl'], async old => {
-        // Eine Anmeldung gilt für genau einen Server: Bei einer anderen Adresse wird
-        // sie verworfen, damit ihre Zugangsschlüssel nicht an den neuen Server gehen.
-        if (old.serverUrl && old.serverUrl !== url) {
-            await new Promise(r => chrome.storage.local.remove(['apiRefreshToken', 'apiRefreshExpiresAt'], r));
-            await new Promise(r => chrome.storage.session.remove(['accessToken', 'accessExpiresAt', 'unlock'], r));
-        }
-        chrome.storage.local.set({ serverUrl: url }, () => {
-        chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' });
+    // Eine Anmeldung gilt für genau einen Server: Eine andere Adresse ist eine eigene
+    // Instanz, die Zugangsschlüssel der bisherigen gehen nie an den neuen Server.
+    chrome.runtime.sendMessage({ type: 'INSTANCE_SET_URL', serverUrl: url, replace: true }, r => {
+        void chrome.runtime.lastError;
+        if (!r || !r.ok) { $('btnSetupLogin').disabled = false; $('setupMsg').textContent = (r && r.error) || t('Speichern fehlgeschlagen.'); return; }
         // Die Anmeldung öffnet ein eigenes Fenster. Ein Popup schließt sich dabei und
         // verlöre die Antwort, deshalb führt die Einstellungsseite sie aus.
         chrome.tabs.create({ url: chrome.runtime.getURL('options.html?login=1') }, () => window.close());
-        });
     });
 }
 
@@ -759,7 +790,7 @@ async function quickFill(row) {
     row.classList.remove('busy');
     if (res === 'ok') { showToast('Ausgefüllt'); setTimeout(() => window.close(), 350); return; }
     // Die Seite hat inzwischen gewechselt: im Eintrag entscheidet der Nutzer selbst.
-    if (res === 'mismatch') { openDetail(row.dataset.id); return; }
+    if (res === 'mismatch' || res === 'insecure') { openDetail(row.dataset.id); return; }
     if (res === 'nopass') { passwordUnavailable(); return; }
     showToast(FILL_ERRORS[res] || 'Ausfüllen nicht möglich', 3000);
 }
@@ -820,6 +851,8 @@ function openDetail(id) {
     } else {
         urlLink.style.display = 'none';
     }
+
+    loadMatchMode(e);
 
     // Benutzername – kein Geheimnis, daher immer im Klartext.
     const uval = e.username || '';
@@ -902,9 +935,31 @@ function openDetail(id) {
     $('detailReadonly').style.display = writable ? 'none' : 'block';
 }
 
+// Auf welchen Seiten der Eintrag vorgeschlagen wird. Die Einstellung liegt nur in
+// diesem Browser; der Server kennt sie nicht.
+function loadMatchMode(e) {
+    const id = String(e.id);
+    $('fieldMatch').style.display = String(e.url || '').trim() ? '' : 'none';
+    $('detailMatch').value = 'sub';
+    chrome.runtime.sendMessage({ type: 'GET_MATCH_MODE', id }, r => {
+        void chrome.runtime.lastError;
+        if (r && r.ok && detailState && detailState.id === id) $('detailMatch').value = r.mode;
+    });
+}
+function saveMatchMode() {
+    if (!detailState) return;
+    chrome.runtime.sendMessage({ type: 'SET_MATCH_MODE', id: detailState.id, mode: $('detailMatch').value }, r => {
+        void chrome.runtime.lastError;
+        if (r && r.ok) { matchStale = true; showToast(t('Gespeichert')); }
+        else showToast((r && r.error) || t('Fehler'), 3000);
+    });
+}
+
 function closeDetail() {
     closeDetailTimers();
     detailState = null;
+    // Der Abgleich hat sich geändert: Was zur Seite passt, weiß der Hintergrunddienst.
+    if (matchStale) { matchStale = false; listStale = false; reload(false); return; }
     showView('list');
     if (listStale) { listStale = false; onSearch(); }
     $('search').focus();   // Pfeiltasten und Suche gehen von hier aus weiter
@@ -1135,33 +1190,22 @@ const FILL_ERRORS = {
 function activeTab() {
     return new Promise(r => chrome.tabs.query({ active: true, currentWindow: true }, tabs => r((tabs && tabs[0]) || null)));
 }
-function fetchPasswordOf(id) {
-    if (detailState && detailState.id === String(id) && detailState.password !== null) return Promise.resolve(detailState.password);
-    return new Promise(r => chrome.runtime.sendMessage({ type: 'GET_PASSWORD', id }, resp => r(resp?.password ?? null)));
-}
-// Füllt den Eintrag auf der aktiven Seite aus. Passt die Seite nicht zur hinterlegten
-// Adresse, geschieht ohne force nichts (Schutz vor dem Ausfüllen auf fremder Domain).
-// Ergebnis: 'ok' | 'mismatch' | 'unavailable' | 'notready' | 'nopass' | 'nofield'.
-async function fillOnTab(id, force) {
-    const e = entryIndex[String(id)];
-    if (!e) return 'unavailable';
-    const tab = await activeTab();
-    if (!tab || !tab.url || tab.url.startsWith('chrome://') || tab.url.startsWith('chrome-extension://')) return 'unavailable';
-    if (!force && !fillDomainMatches(e.url, tab.url)) return 'mismatch';
-    const pw = await fetchPasswordOf(id);
-    if (pw === null) return 'nopass';
-    // Den Eintrag für diesen Tab vormerken, damit die Seite den 2FA-Code für den
-    // zweiten Schritt bekommt – auch wenn er auf einem anderen Host liegt.
-    if (e.has_totp) await new Promise(r => chrome.runtime.sendMessage({ type: 'ARM_TOTP', id: String(id), tabId: tab.id }, () => { void chrome.runtime.lastError; r(); }));
+// Füllt den Eintrag auf der aktiven Seite aus. Das übernimmt der Hintergrunddienst:
+// Er prüft die Adresse und schickt das Passwort nur an die Rahmen des Tabs, die es
+// bekommen dürfen. Passt die Seite nicht zur hinterlegten Adresse oder ist sie
+// unverschlüsselt, geschieht ohne force nichts.
+// Ergebnis: 'ok' | 'mismatch' | 'insecure' | 'unavailable' | 'notready' | 'nopass' | 'nofield'.
+function fillOnTab(id, force) {
+    if (!entryIndex[String(id)]) return Promise.resolve('unavailable');
     return new Promise(resolve => {
-        chrome.tabs.sendMessage(tab.id, { type: 'VAULT_FILL', id: String(id), username: e.username || '', password: pw, has_totp: !!e.has_totp, urls: e.url || '' }, resp => {
-            if (chrome.runtime.lastError) { resolve('notready'); return; }
-            resolve(resp && resp.filled === false ? 'nofield' : 'ok');
+        chrome.runtime.sendMessage({ type: 'FILL_TAB', id: String(id), force: !!force }, r => {
+            void chrome.runtime.lastError;
+            resolve((r && r.result) || 'unavailable');
         });
     });
 }
-// Knopf im Eintrag. Bei fremder Domain erscheint eine Warnung, und der Knopf
-// verlangt einen zweiten, ausdrücklichen Klick.
+// Knopf im Eintrag. Bei fremder Domain oder unverschlüsselter Seite erscheint eine
+// Warnung, und der Knopf verlangt einen zweiten, ausdrücklichen Klick.
 let fillForce = false;
 function resetFillWarning() {
     fillForce = false;
@@ -1179,9 +1223,11 @@ async function fillFromDetail() {
     if (!detailState || detailState.id !== id) return;
     btn.disabled = false;
     if (res === 'ok') { showToast('Ausgefüllt'); setTimeout(() => window.close(), 350); return; }
-    if (res === 'mismatch') {
+    if (res === 'mismatch' || res === 'insecure') {
         const tab = await activeTab();
-        $('detailFillWarn').textContent = 'Diese Seite (' + hostOf(tab?.url || '') + ') passt nicht zur hinterlegten Adresse des Eintrags.';
+        $('detailFillWarn').textContent = res === 'insecure'
+            ? t('Diese Seite ({host}) ist nicht verschlüsselt. Der Eintrag ist für eine https-Adresse hinterlegt; das Passwort ginge im Klartext über die Leitung.', { host: hostOf(tab?.url || '') })
+            : t('Diese Seite ({host}) passt nicht zur hinterlegten Adresse des Eintrags.', { host: hostOf(tab?.url || '') });
         $('detailFillWarn').style.display = 'block';
         btn.classList.add('warn');
         btn.textContent = 'Trotzdem hier ausfüllen';
@@ -1218,10 +1264,9 @@ function onGlobalKeydown(e) {
 }
 
 // ── Helfer ────────────────────────────────────────────────────────────────
-function hostOf(u) { return VaultUrl.host(u); }
-// True, wenn eine der (mehrzeiligen) Eintrags-URLs zur Seiten-Domain passt –
-// oder wenn im Eintrag gar keine URL hinterlegt ist (dann keine Warnung).
-function fillDomainMatches(entryUrls, pageUrl) { return VaultUrl.matchesOrUnset(entryUrls, pageUrl); }
+function hostOf(u) {
+    try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; }
+}
 // Alles, was aus einem Eintrag kommt, gilt als Geheimnis – Notizen enthalten in
 // der Praxis ebenso oft Wiederherstellungscodes wie das Passwortfeld selbst.
 function copySecret(text, msg) {
@@ -1252,4 +1297,6 @@ function hideToast() {
 function esc(s)     { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 function escAttr(s) { return esc(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 
+await initI18n();
+translateDom();
 init();

@@ -3,17 +3,16 @@
 /*
  * Popup gegen nachgestellte Erweiterungs-Schnittstellen.
  *
- * Lädt popup.html als Datei und ersetzt `chrome.*` durch Attrappen. So lassen
+ * Lädt popup.html über einen lokalen Webserver und ersetzt `chrome.*` durch Attrappen. So lassen
  * sich Abläufe prüfen, die sonst einen Server bräuchten: ältere Serverstände,
  * fehlende Verbindung, Ersteinrichtung. Läuft hell und dunkel.
  *
  * Mit SHOTS_DIR=<Ordner> legt der Lauf Bildschirmfotos der Ansichten ab.
  */
 const path = require('path');
-const { chromium, checks } = require('./helpers');
+const { chromium, checks, serveDir } = require('./helpers');
 
 const OUT = process.env.SHOTS_DIR || '';
-const POPUP = 'file://' + path.join(__dirname, '..', 'extension', 'popup.html');
 const t = checks('Popup');
 const ok = t.ok;
 
@@ -48,12 +47,29 @@ function stubs() {
         GET_FAVICON: { dataUrl: null }, GET_TOTP: { code: '482913', remaining: 18 }, GET_PASSWORD: { password: 'geheim' },
         DELETE_ENTRY: { ok: true }, RESTORE_ENTRY: { ok: true }, UPDATE_ENTRY: { ok: true }, CREATE_ENTRY: { ok: true, id: 99 },
         DO_UNLOCK: { ok: true }, LOCK_NOW: { ok: true }, CLEAR_CACHE: { ok: true }, SCHEDULE_CLIP_CLEAR: { ok: true }, PASSKEY_DELETE: { ok: true },
+        GET_MATCH_MODE: { ok: true, mode: cfg.matchMode || 'sub' }, SET_MATCH_MODE: { ok: true },
+        INSTANCES: { ok: true, active: 'a', list: cfg.instances || [{ id: 'a', serverUrl: 'https://vault.firma.de', name: 'vault.firma.de', loggedIn: true }] },
+        INSTANCE_SET_URL: { ok: true, changed: true }, INSTANCE_SWITCH: { ok: true },
+        // Das Ausfüllen übernimmt der Hintergrunddienst; die Attrappe antwortet wie er.
+        FILL_TAB(msg) {
+            const e = entries.find(x => String(x.id) === String(msg.id));
+            const host = u => { try { return new URL(u).hostname; } catch (err) { return ''; } };
+            let result = 'ok';
+            if (!msg.force && e && host(e.url) !== host(cfg.tabUrl || 'https://login.microsoftonline.com/')) result = 'mismatch';
+            else if (!msg.force && cfg.insecure) result = 'insecure';
+            else if (window.__stub.GET_PASSWORD.password === null) result = 'nopass';
+            else if (cfg.nofield) result = 'nofield';
+            if (result === 'ok') window.__log.push({ type: '__FILLED', id: String(msg.id), force: !!msg.force });
+            return { result };
+        },
     };
     window.chrome = {
-        runtime: { lastError: undefined, getURL: p => 'chrome-extension://x/' + p,
+        runtime: { id: 'x', lastError: undefined, getURL: p => 'chrome-extension://x/' + p,
             sendMessage(msg, cb) { window.__log.push(msg); const r = window.__stub[msg.type]; if (cb) setTimeout(() => cb(typeof r === 'function' ? r(msg) : r), cfg.slow && msg.type === 'GET_ENTRIES' ? 700 : 0); },
             openOptionsPage() { window.__log.push({ type: '__OPTIONS' }); } },
-        storage: { local: { get(k, cb) { cb(cfg.noServer ? {} : { serverUrl: 'https://vault.firma.de' }); }, set(o, cb) { window.__log.push({ type: '__SET', o }); cb && cb(); },
+        i18n: { getUILanguage: () => cfg.uiLang || 'de' },
+        storage: { onChanged: { addListener() {} },
+                   local: { get(k, cb) { const v = Object.assign(cfg.noServer ? {} : { serverUrl: 'https://vault.firma.de' }, cfg.lang ? { lang: cfg.lang } : {}); if (!cb) return Promise.resolve(v); cb(v); }, set(o, cb) { window.__log.push({ type: '__SET', o }); cb && cb(); },
                             remove(k, cb) { window.__log.push({ type: '__REMOVE', area: 'local', k }); cb && cb(); } },
                    session: { remove(k, cb) { window.__log.push({ type: '__REMOVE', area: 'session', k }); cb && cb(); } } },
         tabs: { query(q, cb) { cb([{ id: 1, url: cfg.tabUrl || 'https://login.microsoftonline.com/' }]); },
@@ -62,7 +78,9 @@ function stubs() {
     };
 }
 (async () => {
-    const launch = { args: ['--no-sandbox', '--allow-file-access-from-files'] };
+    const web = await serveDir(path.join(__dirname, '..', 'extension'));
+    const POPUP = web.url + 'popup.html';
+    const launch = { args: ['--no-sandbox'] };
     if (process.env.CHROMIUM_PATH) launch.executablePath = process.env.CHROMIUM_PATH;
     const browser = await chromium.launch(launch);
     for (const scheme of ['light', 'dark']) {
@@ -99,17 +117,15 @@ function stubs() {
         ok(T('Treffer stehen nicht doppelt in der Liste'), await page.evaluate(() => document.querySelectorAll('#eList .entry[data-id="1"]').length === 1 && document.querySelectorAll('#eList .entry[data-id="7"]').length === 1));
         await shot('2-treffer');
         await page.click('.group.match .entry >> nth=0'); await page.waitForTimeout(500);
-        const fills = await log('VAULT_FILL');
-        ok(T('Klick füllt direkt aus'), fills.length === 1 && fills[0].username === 'admin@firma.de' && fills[0].password === 'geheim' && fills[0].has_totp === true && fills[0].urls === 'https://login.microsoftonline.com', fills);
-        const order = await page.evaluate(() => window.__log.map(m => m.type).filter(t => t === 'ARM_TOTP' || t === 'VAULT_FILL'));
-        const arm = (await log('ARM_TOTP'))[0];
-        ok(T('2FA-Eintrag wird vor dem Ausfüllen für den Tab vorgemerkt'), order.join() === 'ARM_TOTP,VAULT_FILL' && !!arm && arm.id === '1' && arm.tabId === 1, { order, arm });
+        const fills = await log('FILL_TAB');
+        ok(T('Klick füllt direkt aus'), fills.length === 1 && fills[0].id === '1' && fills[0].force === false && (await log('__FILLED')).length === 1, fills);
+        ok(T('Popup holt kein Passwort und spricht nicht selbst mit der Seite'), (await log('GET_PASSWORD')).length === 0 && await page.evaluate(() => !window.__log.some(m => '__tab' in m)));
         ok(T('Popup schließt nach dem Ausfüllen'), await page.evaluate(() => window.__closed === 1));
         ok(T('Kein Eintrag geöffnet'), !(await vis('#detailPanel')));
         // Pfeil öffnet Details
         await open({ match: true });
         await page.click('.group.match .entry >> nth=0 >> .entry-more'); await page.waitForTimeout(250);
-        ok(T('Pfeil öffnet Eintrag ohne Ausfüllen'), (await vis('#detailPanel')) && (await log('VAULT_FILL')).length === 0);
+        ok(T('Pfeil öffnet Eintrag ohne Ausfüllen'), (await vis('#detailPanel')) && (await log('__FILLED')).length === 0);
         await page.click('#btnLoadFields'); await page.waitForTimeout(150);
         await shot('3-eintrag');
         // Langer Eintrag: der Inhalt rollt, „Ausfüllen" bleibt im Blick
@@ -196,10 +212,38 @@ function stubs() {
         await open({ tabUrl: 'https://example.org/login' });
         await page.click('#eList .entry >> nth=0'); await page.waitForTimeout(200);
         await page.click('#btnDetailFill'); await page.waitForTimeout(250);
-        ok(T('Fremde Domain: Warnung statt Ausfüllen'), (await vis('#detailFillWarn')) && (await log('VAULT_FILL')).length === 0);
+        ok(T('Fremde Domain: Warnung statt Ausfüllen'), (await vis('#detailFillWarn')) && (await log('__FILLED')).length === 0);
         await shot('7-fremde-domain');
         await page.click('#btnDetailFill'); await page.waitForTimeout(250);
-        ok(T('Fremde Domain: zweiter Klick füllt'), (await log('VAULT_FILL')).length === 1);
+        ok(T('Fremde Domain: zweiter Klick füllt'), (await log('__FILLED')).length === 1 && (await log('__FILLED'))[0].force === true);
+
+        // 8b Unverschlüsselte Seite bei einem https-Eintrag: Warnung, zweiter Klick füllt
+        await open({ match: true, insecure: true });
+        await page.click('.group.match .entry >> nth=0'); await page.waitForTimeout(350);
+        ok(T('Unverschlüsselt: Klick in der Liste öffnet den Eintrag statt auszufüllen'), (await vis('#detailPanel')) && (await log('__FILLED')).length === 0);
+        await page.click('#btnDetailFill'); await page.waitForTimeout(250);
+        ok(T('Unverschlüsselt: Warnung nennt den Grund'), (await vis('#detailFillWarn')) && /nicht verschlüsselt/.test(await page.textContent('#detailFillWarn')), await page.textContent('#detailFillWarn'));
+        await page.click('#btnDetailFill'); await page.waitForTimeout(250);
+        ok(T('Unverschlüsselt: zweiter Klick füllt'), (await log('__FILLED')).length === 1 && (await log('__FILLED'))[0].force === true);
+
+        // 8c Abgleich je Eintrag
+        await open({ matchMode: 'host' });
+        await page.click('#eList .entry >> nth=0'); await page.waitForTimeout(250);
+        ok(T('Abgleich: gespeicherte Einstellung wird gezeigt'), (await vis('#fieldMatch')) && (await page.inputValue('#detailMatch')) === 'host');
+        await page.selectOption('#detailMatch', 'never'); await page.waitForTimeout(150);
+        const modeSet = await log('SET_MATCH_MODE');
+        ok(T('Abgleich: Änderung geht an den Hintergrunddienst'), modeSet.length === 1 && modeSet[0].id === '1' && modeSet[0].mode === 'never', modeSet);
+        await shot('7b-abgleich');
+
+        // 8d Mehrere Instanzen: Auswahl unter dem Kopf
+        await open({});
+        ok(T('Eine Instanz: keine Auswahl'), !(await vis('#instBar')));
+        await open({ instances: [{ id: 'a', serverUrl: 'https://vault.firma.de', name: 'Firma', loggedIn: true }, { id: 'b', serverUrl: 'https://vault.kunde.de', name: '', loggedIn: false }] });
+        ok(T('Zwei Instanzen: Auswahl sichtbar, aktive gewählt'), (await vis('#instBar')) && (await page.inputValue('#instSelect')) === 'a' && /nicht angemeldet/.test(await page.textContent('#instSelect')));
+        await shot('7c-instanzen');
+        await page.selectOption('#instSelect', 'b'); await page.waitForTimeout(200);
+        const sw = await log('INSTANCE_SWITCH');
+        ok(T('Instanzwechsel geht an den Hintergrunddienst, danach lädt das Popup neu'), sw.length === 1 && sw[0].id === 'b' && (await log('CHECK_STATUS')).length === 2, sw);
 
         // 9 Sperrschirm
         await open({ locked: true });
@@ -213,10 +257,10 @@ function stubs() {
         ok(T('Einrichtung sichtbar'), (await vis('#setupPanel')) && !(await vis('#footer')));
         await shot('9-einrichtung');
         await page.fill('#setupUrl', 'http://opennit.firma.de'); await page.click('#btnSetupLogin'); await page.waitForTimeout(80);
-        ok(T('Einrichtung: http abgelehnt'), (await log('__SET')).length === 0 && await page.evaluate(() => document.getElementById('setupMsg').textContent.includes('https://')));
+        ok(T('Einrichtung: http abgelehnt'), (await log('INSTANCE_SET_URL')).length === 0 && await page.evaluate(() => document.getElementById('setupMsg').textContent.includes('https://')));
         await page.fill('#setupUrl', 'opennit.firma.de/'); await page.keyboard.press('Enter'); await page.waitForTimeout(120);
-        const set = await log('__SET'); const tab = await log('__TAB');
-        ok(T('Einrichtung: Adresse gespeichert, Anmeldung geöffnet'), set.length === 1 && set[0].o.serverUrl === 'https://opennit.firma.de' && tab.length === 1 && tab[0].url.endsWith('options.html?login=1'), { set, tab });
+        const set = await log('INSTANCE_SET_URL'); const tab = await log('__TAB');
+        ok(T('Einrichtung: Adresse gespeichert, Anmeldung geöffnet'), set.length === 1 && set[0].serverUrl === 'https://opennit.firma.de' && tab.length === 1 && tab[0].url.endsWith('options.html?login=1'), { set, tab });
 
         // 11 Keine Verbindung
         await open({ status: { ok: false, reason: 'network_error' }, offline: true });
@@ -234,17 +278,17 @@ function stubs() {
         await open({ match: true });
         await stub({ GET_PASSWORD: { password: null }, GET_LOCK: { required: true, unlocked: false } });
         await page.click('.group.match .entry >> nth=0'); await page.waitForTimeout(300);
-        ok(T('Gesperrt beim Ausfüllen: PIN statt leerem Passwort'), (await log('VAULT_FILL')).length === 0 && (await vis('#lockScreen')) && await page.evaluate(() => window.__closed === 0));
+        ok(T('Gesperrt beim Ausfüllen: PIN statt leerem Passwort'), (await log('__FILLED')).length === 0 && (await vis('#lockScreen')) && await page.evaluate(() => window.__closed === 0));
         await open({ match: true });
         await stub({ GET_PASSWORD: { password: null } });
         await page.click('.group.match .entry >> nth=0 >> .entry-more'); await page.waitForTimeout(250);
         await page.click('#btnRevealPass'); await page.waitForTimeout(200);
         ok(T('Passwort nicht abrufbar: Hinweis statt „(leer)"'), (await page.evaluate(() => document.getElementById('detailPass').textContent)) !== '(leer)' && /nicht geladen/.test(await toast()), await toast());
         await page.click('#btnDetailFill'); await page.waitForTimeout(300);
-        ok(T('Passwort nicht abrufbar: kein Ausfüllen'), (await log('VAULT_FILL')).length === 0 && await page.evaluate(() => window.__closed === 0));
+        ok(T('Passwort nicht abrufbar: kein Ausfüllen'), (await log('__FILLED')).length === 0 && await page.evaluate(() => window.__closed === 0));
         await stub({ GET_PASSWORD: { password: 'geheim' } });
         await page.click('#btnDetailFill'); await page.waitForTimeout(300);
-        ok(T('Danach klappt das Ausfüllen wieder'), (await log('VAULT_FILL')).length === 1 && (await log('VAULT_FILL'))[0].password === 'geheim');
+        ok(T('Danach klappt das Ausfüllen wieder'), (await log('__FILLED')).length === 1 && (await log('__FILLED'))[0].id === '1');
 
         // 14 Seite ohne Anmeldefeld
         await open({ match: true, nofield: true });
@@ -294,12 +338,13 @@ function stubs() {
         // 18 Andere Serveradresse verwirft die alte Anmeldung
         await open({ status: { ok: false, reason: 'not_configured' } });
         await page.fill('#setupUrl', 'https://anderer.firma.de'); await page.click('#btnSetupLogin'); await page.waitForTimeout(150);
-        const removed = await log('__REMOVE');
-        ok(T('Neue Adresse: alte Anmeldung verworfen'), removed.some(r => r.area === 'local' && r.k.includes('apiRefreshToken')) && removed.some(r => r.area === 'session' && r.k.includes('accessToken')) && (await log('__SET'))[0].o.serverUrl === 'https://anderer.firma.de', removed);
+        const moved = await log('INSTANCE_SET_URL');
+        ok(T('Neue Adresse: geht an den Hintergrunddienst, das Popup fasst keine Zugangsschlüssel an'), moved.length === 1 && moved[0].serverUrl === 'https://anderer.firma.de' && moved[0].replace === true && (await log('__REMOVE')).length === 0 && (await log('__SET')).length === 0, moved);
 
         ok(T('keine Seitenfehler'), errs.length === 0, errs);
         await ctx.close();
     }
     await browser.close();
+    web.close();
     process.exit(t.finish() ? 0 : 1);
 })().catch(e => { console.error(e); process.exit(1); });
