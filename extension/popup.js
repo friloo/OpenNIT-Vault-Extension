@@ -27,6 +27,15 @@ import { onListKeydown, onSearch } from './popup/list.js';
 import { closeDetail, copyDetailPassword, deleteCurrentEntry, fillFromDetail, saveMatchMode, toggleDetailFavorite, toggleRevealPass } from './popup/detail.js';
 import { addEmptyField, closeNewPanel, generatePassword, loadEditFields, openEditPanel, openNewPanel, saveNewEntry, toggleRevealNewPw } from './popup/form.js';
 
+// Wechselt die aktive Instanz von anderswo (Einstellungen, anderes Fenster), während
+// dieses Popup offen ist, zeigt es Einträge der vorigen Instanz. Eine Nummer daraus
+// würde bei der neuen einen anderen Eintrag treffen – deshalb lädt das Popup neu.
+chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || S.switching) return;
+    const c = changes.activeInstance || changes.serverUrl;
+    if (c && c.oldValue !== undefined && c.newValue !== c.oldValue) location.reload();
+});
+
 function init() {
     linkVault();
 

@@ -121,7 +121,7 @@ const OTP = '<!doctype html><title>Zweiter Schritt</title><form><input id="code"
         const frame = await until(() => vaultFrame(page, 'list'));
         const text = frame ? await frame.evaluate(() => document.getElementById('root').textContent) : '';
         ok('Vorschlagsliste zeigt den Eintrag', !!frame && text.includes(title), text);
-        if (frame) { await sleep(600); await frame.locator('.vi', { hasText: title }).first().click(); }
+        if (frame) { await sleep(600); const row = frame.locator('.vi', { hasText: title }).first(); await row.hover(); await sleep(260); await row.click(); }
         ok('Klick füllt Benutzername und echtes Passwort aus', await until(() => page.evaluate(s => document.getElementById('user').value === 'live@test.invalid' && document.getElementById('pw').value === s, secret)));
         ok('2FA-Code erscheint als Meldung', !!(await until(async () => { const f = await vaultFrame(page, 'toast'); return f && /\d{3} \d{3}/.test(await f.evaluate(() => document.getElementById('root').textContent)); })));
         await page.goto(siteUrl + '/otp');

@@ -65,7 +65,7 @@ bestimmt der Browser (`sender.url`, `sender.tab`, `sender.frameId`), nicht der I
 |----------|-----------|------|
 | Seiten der Erweiterung (Popup, Einstellungen, Entsperr-Fenster) | eigene Herkunft, kein eingebetteter Rahmen | alles |
 | Rahmen der Erweiterung in einer Webseite | eigene Herkunft, Pfad `inpage.html` | `INPAGE_HELLO`, `INPAGE_SIZE`, `INPAGE_ACT`, `GET_FAVICON`, `GET_API_VERSION` |
-| Inhaltsskripte einer Webseite | Tab gesetzt, fremde Herkunft | `INPAGE_OPEN`, `INPAGE_KEY`, `INPAGE_CLOSE`, `PROBE_REPLY`, `TAKE_PENDING_FILL`, `SET_PENDING_CAPTURE`, `TAKE_PENDING_CAPTURE`, `TOTP_AFTER_FILL`, `TOTP_FOR_FIELD`, `GET_API_VERSION` |
+| Inhaltsskripte einer Webseite | Tab gesetzt, fremde Herkunft | `INPAGE_OPEN`, `INPAGE_CLOSE`, `PROBE_REPLY`, `TAKE_PENDING_FILL`, `SET_PENDING_CAPTURE`, `TAKE_PENDING_CAPTURE`, `TOTP_AFTER_FILL`, `TOTP_FOR_FIELD`, `GET_API_VERSION` |
 
 Inhaltsskripte laufen im Prozess der Webseite. Der Hintergrunddienst behandelt ihre Nachrichten deshalb
 wie Nachrichten der Seite. Keine der erlaubten Nachrichten liefert Titel, Benutzernamen, Passwörter oder
@@ -95,19 +95,43 @@ Inhaltsskript            Hintergrunddienst                    Rahmen der Erweite
   liegen im Sitzungsspeicher und überstehen so das Beenden des Hintergrunddienstes. Nach zehn Minuten verfallen sie.
 - **Nicht direkt ladbar.** `inpage.html` ist die einzige Datei unter `web_accessible_resources` und hat
   `use_dynamic_url`: Die Adresse wechselt je Sitzung. Über die feste Kennung der Erweiterung lässt sich der
-  Rahmen aus einer Webseite nicht laden, und die Erweiterung ist darüber nicht erkennbar.
+  Rahmen aus einer Webseite nicht laden. Dass die Erweiterung installiert ist, kann eine Seite trotzdem
+  feststellen: an der Hülle im Dokument und an den ersetzten Passkey-Funktionen. Verborgen bleibt, was im
+  Tresor liegt.
 - **Echte Klicks.** Eine Zeile reagiert nur auf echte Ereignisse (`event.isTrusted`).
-- **Sichtbarkeit.** Der Rahmen prüft, ob er tatsächlich zu sehen ist (`IntersectionObserver` mit
-  `trackVisibility`). Ein einzelner Klick genügt nur, wenn der Rahmen mindestens 250 ms unverdeckt, nicht
-  durchscheinend und nicht verzerrt sichtbar war. Liegt etwas darüber oder hat die Seite die Hülle unsichtbar
-  gemacht, fragt die Zeile nach: Erst ein zweiter Klick nach 350 ms zählt. Kennt der Browser die Prüfung
-  nicht, gilt immer der Weg mit zwei Klicks.
-- **Tastatur.** Pfeiltasten, Enter und Esc im Feld der Seite reicht das Inhaltsskript weiter. Enter wählt
-  nur, wenn vorher mit den Pfeiltasten eine Zeile markiert wurde. Nachgemachte Tastendrücke der Seite zählen nicht.
+- **Sichtbarkeit.** Jedes anklickbare Element prüft, ob es tatsächlich zu sehen ist (`IntersectionObserver`
+  mit `trackVisibility`). Ein Klick zählt nur, wenn genau dieses Element mindestens 250 ms vollständig,
+  unverdeckt, nicht durchscheinend und nicht verzerrt sichtbar war. Ein Ausschnitt genügt nicht.
+  Kann der Rahmen das nicht bestätigen, geschieht nichts, auch nicht beim zweiten Klick; die Zeile nennt den
+  Grund und verweist auf das Symbol der Erweiterung. Das gilt ebenso für Speichern, Aktualisieren und „Nie"
+  im Speichern-Hinweis, für die Auswahl und das Anlegen eines Passkeys und für den 2FA-Chip. Kennt der
+  Browser die Prüfung nicht, nimmt der Rahmen keine Klicks an.
+- **Größe.** Die Seite kann den Rahmen per CSS verkleinern (`zoom`). Der Rahmen vergleicht deshalb sein
+  Verhältnis von Bildpunkten zu CSS-Pixeln mit dem des Hauptfensters, das der Hintergrunddienst beim
+  Inhaltsskript des Hauptfensters erfragt. Weicht es um mehr als ein Zehntel ab, zählt kein Klick.
+- **Verweilen.** Ein einzelner Klick genügt nur, wenn der Zeiger schon 150 ms im Rahmen war. Schiebt die
+  Seite die Liste erst im Moment des Klicks unter den Zeiger, fragt die Zeile nach; der zweite Klick zählt
+  frühestens 350 ms später und nur, wenn das Element dann sicher zu sehen ist.
+- **Hülle.** Verändert ein Skript der Seite die Hülle (anderes Aussehen, weitere Attribute, andere Stelle im
+  Dokument), entfernt das Inhaltsskript den Rahmen. Die Wurzel des Dokuments holt es über den Getter des
+  Browsers, damit ein Element namens `documentElement` sie nicht überdeckt.
+- **Tastatur.** Drückt der Nutzer im Feld der Seite eine Pfeiltaste, gibt das Inhaltsskript dem Rahmen den
+  Fokus. Pfeiltasten, Enter und Esc verarbeitet der Rahmen selbst; der Hintergrunddienst reicht keine Tasten
+  mehr aus der Seite weiter. Enter wählt nur nach einer echten Pfeiltaste im Rahmen. Wer weitertippt,
+  bekommt den Fokus zurück ins Feld. Die Seite erreicht den Rahmen nicht über `window.frames` und kann ihm
+  den Fokus nicht geben.
 - **Bildschirmleser.** Die Liste ist als `listbox` mit `option`-Zeilen ausgezeichnet. Anzahl und markierte
   Zeile werden über einen `aria-live`-Bereich angesagt, Dialoge sind `role="dialog"`.
-- **Hülle.** Lage und Sichtbarkeit stehen mit `!important` im Element. Ein Stylesheet der Seite kommt
+- **Stylesheets.** Lage und Sichtbarkeit stehen mit `!important` im Element. Ein Stylesheet der Seite kommt
   nicht dagegen an.
+- **2FA-Codes.** Einen Code bekommt ein Tab nur für einen Eintrag, den der Nutzer dort gerade ausgefüllt
+  hat. In ein Feld der Seite gelangt er nur, wenn der Eintrag zur Adresse dieses Rahmens passt.
+- **Mehrstufige Anmeldung.** Das vorgemerkte Passwort für den zweiten Schritt geht nur an denselben Host
+  oder an eine Adresse, zu der der Eintrag passt.
+- **Speichern-Angebot.** Nur ein echtes Absenden (Klick, Eingabetaste, `submit`) merkt eine Anmeldung vor.
+  Je Host bewertet der Hintergrunddienst höchstens acht neue Anmeldungen in zehn Minuten. Ob das getippte
+  Passwort dem gespeicherten entspricht, fragt er nur für Einträge, deren Passwort in diesem Browser schon
+  benutzt wurde (`usedEntries`): Für den Vergleich geht das getippte Passwort an den Server.
 
 Ausgefüllt wird in jedem Fall nur ein Eintrag, der zur Adresse des bestellenden Rahmens gehört.
 
@@ -134,15 +158,19 @@ Passkeys.
 
 - Grundlage ist die **registrierbare Domain** nach der [Public Suffix List](https://publicsuffix.org).
   Ein Eintrag für `firma.de` passt auf `login.firma.de`. Ein Eintrag für `github.io` oder `co.uk` passt
-  nirgends, weil das öffentliche Endungen sind, unter denen jeder eine Adresse bekommt.
+  nirgends, weil das öffentliche Endungen sind, unter denen jeder eine Adresse bekommt. Liegt zwischen
+  Eintrag und Seite eine solche Endung (`anbieter.com` und `kunde.members.anbieter.com`), passt er ebenfalls
+  nicht. Ein Punkt am Ende des Hosts ändert nichts.
 - **Abgleich je Eintrag** (im Popup beim Eintrag, gespeichert in `matchModes` nur in diesem Browser):
   *Domain und Unterseiten* (Vorgabe), *genau dieser Host*, *ganze Domain* (auch Geschwister wie
   `app.firma.de` für einen Eintrag `login.firma.de`), *nie vorschlagen*.
-- **Unverschlüsselte Seite.** Nennt ein Eintrag nur `https`-Adressen und die Seite läuft über `http`,
-  füllt die Erweiterung nicht ohne Bestätigung aus: in der Liste erst beim zweiten Klick, im Popup nach
-  einer Warnung. Der eigene Rechner (`localhost`) ist ausgenommen.
-- **Passkeys.** Eine Seite darf nur für ihre eigene Adresse oder eine übergeordnete registrierbare Domain
-  fragen, nie für eine öffentliche Endung.
+- **Unverschlüsselte Seite.** Läuft die Seite über `http` und nennt der Eintrag nicht ausdrücklich
+  `http://`, füllt die Erweiterung nicht ohne Bestätigung aus: in der Liste erst beim zweiten Klick, im Popup
+  nach einer Warnung. Ausgenommen sind der eigene Rechner und, bei Einträgen ohne Schema, Hosts im eigenen
+  Netz (private Adressen, Namen ohne Punkt, Endungen wie `.lan`, `.local`, `fritz.box`).
+- **Passkeys.** Eine Seite darf nur für ihre eigene Adresse oder eine übergeordnete Domain innerhalb
+  derselben registrierbaren Domain fragen, nie für eine öffentliche Endung, und nur über `https` oder vom
+  eigenen Rechner. Eine IP-Adresse steht nur für sich.
 
 Die Liste der Endungen liegt im Paket und wird mit `npm run psl` aus dem npm-Paket `psl` neu erzeugt.
 
@@ -153,8 +181,16 @@ deren Einträge erscheinen in Popup und Vorschlagsliste.
 
 - Adresse und Erneuerungsschlüssel der aktiven Instanz stehen wie bisher in `serverUrl` und
   `apiRefreshToken`. Die übrigen Instanzen liegen in `instances`, jede mit ihrem eigenen Schlüssel.
-- Beim Wechsel sperrt die Erweiterung die verlassene Instanz am Server und verwirft alles Kurzlebige
-  (Zugangsschlüssel, Entsperr-Status, bekannte Hosts, vorgemerkte Codes, offene Ansichten).
+- Wird eine Instanz verlassen (Wechsel, neue Adresse, Anmeldung an einer anderen), sperrt die Erweiterung
+  sie am Server und verwirft alles Kurzlebige (Zugangsschlüssel, Entsperr-Status, bekannte Hosts,
+  vorgemerkte Codes, offene Ansichten).
+- Ersetzt eine neue Adresse die der aktiven Instanz oder eine neue Anmeldung die alte, wird die alte
+  Anmeldung am Server widerrufen. Einstellungen je Eintrag gelten für den neuen Server nicht.
+- Der Hintergrunddienst nimmt nur Adressen mit `https` an (oder `http` für den eigenen Rechner), ohne
+  Zugangsdaten, Abfrage oder Anker. Nur eine klare Absage des Servers (400 oder 401) meldet ab; ein
+  Serverfehler beim Erneuern lässt die Anmeldung stehen.
+- Das Popup lädt neu, wenn die aktive Instanz von anderswo gewechselt wird. Eine Eintragsnummer aus der
+  alten Liste trifft so keinen Eintrag der neuen Instanz.
 - Ein Schlüssel wird nur an die Adresse gesendet, an der er ausgestellt wurde. Kommt eine Erneuerung
   zurück, nachdem gewechselt wurde, legt die Erweiterung den neuen Schlüssel bei der alten Instanz ab.
 - Adresse, aktive Instanz und Schlüssel wechseln in einem einzigen Schreibvorgang, und alle Änderungen
@@ -252,6 +288,15 @@ Der Client spiegelt den Zustand nur (PIN-Schirm) – die eigentliche Durchsetzun
 `chrome.storage.session` (verfällt beim Schließen des Browsers). Die Einstellung „PIN-Sperre" legt nur die
 Fensterdauer fest; „Bis der Browser geschlossen wird" nutzt ein langes Serverfenster + Client-Sitzungsende.
 
+Damit das Fenster am Server nicht länger offen bleibt, als der Nutzer annimmt (`bg/lock.js`):
+
+- Einmal je Browsersitzung sperrt die Erweiterung beim Server, wenn sie selbst keine Entsperrung kennt.
+  Das schließt das Serverfenster nach einem Neustart des Browsers.
+- Erreicht eine Sperre den Server nicht, bleibt ein Vermerk (`lockPending`). Sie wird beim Start, bei der
+  nächsten Statusabfrage und per Wecker nachgeholt; das Popup sagt, dass der Server nicht erreichbar war.
+- Läuft die Zeit ab, zieht ein Wecker den Stand nach: Zähler, Kontextmenü und Zwischenspeicher werden geleert.
+- Ziele, Zustandsprüfung und Symbole der Einträge gibt der Hintergrunddienst nur entsperrt heraus.
+
 ## Tests
 
 ```bash
@@ -283,7 +328,10 @@ nennen, sonst bricht der Lauf ab. Der Upload in den Store bleibt ein Handgriff.
 
 ## Sicherheitsprinzipien
 
-- **Kein Remote-Code** – alle Skripte im Paket (MV3-CSP-konform, keine Inline-Skripte).
+- **Kein Remote-Code** – alle Skripte im Paket (MV3-CSP-konform, keine Inline-Skripte). Die Seiten der
+  Erweiterung betten keine Rahmen ein und laden Bilder nur aus dem Paket oder als eingebettete Daten.
+- **Serverdaten sind keine Vorlage** – was eine Instanz liefert (Nummern, Titel, Bildtypen), wird nie
+  ungeprüft zu Markup. Symbole kommen nur mit einem Bildtyp aus einer festen Liste ins Popup.
 - **Die Webseite sieht nichts vom Tresor** – Titel, Benutzernamen und Codes erscheinen nur im Rahmen der
   Erweiterung. In die Seite gelangt ausschließlich, was in ein Feld geschrieben wird.
 - **Secrets on demand** – Passwörter und 2FA-Codes erst bei Nutzung, nie in der Liste.

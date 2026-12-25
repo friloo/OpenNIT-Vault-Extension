@@ -34,13 +34,73 @@ export async function lockState() {
 async function setUnlockedLocal(dur) {
     const unlock = (String(dur) === 'session') ? { sticky: true } : { until: Date.now() + durationSecs(dur) * 1000 };
     await session.set({ unlock });
+    // Eine frische Entsperrung ersetzt eine Sperre, die noch nachzuholen war.
+    const c = await local.get(['lockPending', 'serverUrl']);
+    if (c.lockPending && c.lockPending === c.serverUrl) await local.remove(['lockPending']);
+    // Läuft die Zeit ab, soll das überall ankommen (Zähler, Kontextmenü, Zwischenspeicher).
+    if (unlock.until) chrome.alarms.create(EXPIRE_ALARM, { when: unlock.until + 500 });
+    else chrome.alarms.clear(EXPIRE_ALARM);
     emit('unlocked');
 }
-/** Sperrt hier und beim Server. */
+
+export const EXPIRE_ALARM = 'lockExpire', RETRY_ALARM = 'lockRetry';
+
+/**
+ * Sperrt den Tresor beim Server. Der Server führt die Entsperrung selbst mit; ohne
+ * diesen Aufruf bliebe sie dort bis zum Ablauf der Frist offen.
+ *
+ * Erreicht der Aufruf den Server nicht, bleibt ein Vermerk stehen und die Sperre
+ * wird nachgeholt (beim nächsten Start, bei der nächsten Statusabfrage, per Wecker).
+ * @return {Promise<boolean>} false: Server nicht erreicht, die Sperre steht noch aus
+ */
+async function serverLock() {
+    const c = await local.get(['serverUrl', 'apiRefreshToken', 'lockPending']);
+    if (!c.serverUrl || !c.apiRefreshToken) return true;   // nicht angemeldet: nichts offen
+    let done = false;
+    try {
+        const res = await apiFetch('/api/vault/extension/lock', { method: 'POST' });
+        // 401: Anmeldung gilt nicht mehr, 404: Server kennt keine Sperre – beides heißt „nichts offen".
+        done = !!res && (res.ok || res.status === 401 || res.status === 404);
+    } catch (e) { done = false; }
+    if (done) {
+        if (c.lockPending === c.serverUrl) await local.remove(['lockPending']);
+    } else {
+        await local.set({ lockPending: c.serverUrl });
+        chrome.alarms.create(RETRY_ALARM, { delayInMinutes: 1 });
+    }
+    return done;
+}
+/** Holt eine Sperre nach, die den Server nicht erreicht hat. */
+export async function retryPendingLock() {
+    const c = await local.get(['lockPending', 'serverUrl']);
+    if (!c.lockPending || c.lockPending !== c.serverUrl) return;   // andere Instanz aktiv: später
+    if ((await session.get(['unlock'])).unlock) { await local.remove(['lockPending']); return; }
+    await serverLock();
+}
+/**
+ * Einmal je Browsersitzung: Wurde der Browser geschlossen, weiß die Erweiterung nichts
+ * mehr von einer Entsperrung – der Server aber schon. Deshalb wird dort gesperrt.
+ */
+export async function syncLockAtStart() {
+    const s = await session.get(['lockSynced', 'unlock']);
+    if (s.lockSynced) return retryPendingLock();
+    await session.set({ lockSynced: true });
+    if (!s.unlock && lockRequired(await lockSettings())) await serverLock();
+}
+/** Wecker zum Ablauf der Entsperrung: den Stand überall nachziehen. */
+export async function onUnlockExpired() {
+    if (!(await session.get(['unlock'])).unlock || (await isUnlocked())) return;
+    await onServerLocked();
+}
+/**
+ * Sperrt hier und beim Server.
+ * @return {Promise<boolean>} false: hier gesperrt, der Server war aber nicht erreichbar
+ */
 export async function lockNow() {
     await session.remove(['unlock', 'armedTotp', 'pendingCaptures']);
+    chrome.alarms.clear(EXPIRE_ALARM);
     emit('locked');
-    try { await apiFetch('/api/vault/extension/lock', { method: 'POST' }); } catch (e) { /* ignore */ }
+    return serverLock();
 }
 /** Der Server meldet „gesperrt" (423): den eigenen Stand nachziehen. */
 export async function onServerLocked() {

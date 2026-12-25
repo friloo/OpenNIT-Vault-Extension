@@ -10,7 +10,7 @@
 import { local, session } from './store.js';
 import { apiVersion, formBody, postOpts } from './api.js';
 import { isUnlocked } from './lock.js';
-import { fetchEntries, matching, apiCall, getTargets, createEntry, updatePassword } from './entries.js';
+import { fetchEntries, matching, apiCall, getTargets, createEntry, updatePassword, wasUsed } from './entries.js';
 import * as VaultUrl from '../lib/urlmatch.js';
 import { t } from '../lib/i18n.js';
 
@@ -43,6 +43,25 @@ function captureSender(sender) {
         return { tabId: sender.tab.id, host: VaultUrl.host(u.href), origin: u.origin, url: u.href };
     } catch (e) { return null; }
 }
+// Eine Seite könnte mit erfundenen Anmeldungen ausprobieren, welche Benutzernamen im
+// Tresor stehen: Der Hinweis erscheint nur bei bekanntem Benutzernamen und anderem
+// Passwort. Deshalb zählt der Hintergrunddienst mit, wie oft er je Host eine neue
+// Anmeldung bewertet. Echte Anmeldungen sind selten; mehr wird nicht bewertet.
+const CAPTURE_WINDOW = 10 * 60 * 1000, CAPTURE_MAX = 8;
+async function captureAllowed(host) {
+    const now = Date.now();
+    const sess = await session.get(['captureTimes']);
+    const all = (sess.captureTimes && typeof sess.captureTimes === 'object') ? sess.captureTimes : {};
+    Object.keys(all).forEach(h => {
+        all[h] = (Array.isArray(all[h]) ? all[h] : []).filter(ts => now - ts < CAPTURE_WINDOW);
+        if (!all[h].length) delete all[h];
+    });
+    const times = all[host] || [];
+    const ok = times.length < CAPTURE_MAX;
+    if (ok) { times.push(now); all[host] = times; }
+    await session.set({ captureTimes: all });
+    return ok;
+}
 export async function setPendingCapture(sender, data) {
     const from = captureSender(sender);
     if (!from || !data || !data.pw) return;
@@ -66,6 +85,8 @@ export async function evaluateCapture(sender) {
     if (!(await isUnlocked())) return drop();
     const r = await fetchEntries();
     if (!r.entries) return drop();
+    // Eine neue Anmeldung wird nur begrenzt oft bewertet (siehe captureAllowed).
+    if (!c.offer && !(await captureAllowed(c.host))) return drop();
 
     // Mit dem ersten Angebot steht der Hinweis (60 s). Die Frist läuft dann einmal neu,
     // egal wie lange die Seite geladen hat; spätere Abfragen verlängern sie nicht.
@@ -76,7 +97,11 @@ export async function evaluateCapture(sender) {
         // dann nie vorgeschlagen. Einzig ein geändertes Passwort zum selben
         // Benutzernamen führt zu „Aktualisieren"; das ist nur mit Server ≥ 2 prüfbar.
         const user = String(c.user || '').trim().toLowerCase();
-        const sameUser = user ? found.filter(e => String(e.username || '').trim().toLowerCase() === user) : [];
+        const known = user ? found.filter(e => String(e.username || '').trim().toLowerCase() === user) : [];
+        // Zum Vergleich geht das getippte Passwort an den Server. Das geschieht nur für
+        // Einträge, deren Passwort in diesem Browser schon benutzt wurde (siehe markUsed).
+        const sameUser = [];
+        for (const e of known) { if (await wasUsed(e.id)) sameUser.push(e); }
         if (!sameUser.length || (await apiVersion()) < 2) return drop();
         for (const e of sameUser) {
             const chk = await apiCall(`/api/vault/extension/entries/${e.id}/password/check`, postOpts(formBody({ password: c.pw })));

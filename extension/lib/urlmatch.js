@@ -39,10 +39,11 @@ function load() {
 export function host(raw) {
     const s = String(raw || '').trim();
     if (!s) return '';
+    // Ein Punkt am Ende („example.com.") meint denselben Host.
     try {
-        return new URL(s.includes('://') ? s : 'https://' + s).hostname.replace(/^www\./, '').toLowerCase();
+        return new URL(s.includes('://') ? s : 'https://' + s).hostname.replace(/\.$/, '').replace(/^www\./, '').toLowerCase();
     } catch {
-        return s.replace(/^www\./, '').toLowerCase();
+        return s.replace(/\.$/, '').replace(/^www\./, '').toLowerCase();
     }
 }
 
@@ -109,7 +110,10 @@ function hostMatches(eh, pageHost, mode) {
         const a = registrable(pageHost);
         return !!a && !isIp(a) && a === registrable(eh);
     }
-    return pageHost.endsWith('.' + eh) && coversSubdomains(eh);
+    // Unterdomain des Eintrags – aber nur innerhalb derselben registrierbaren Domain.
+    // Manche Anbieter vergeben unter ihrer eigenen Domain Adressen an Kunden
+    // (kunde.members.anbieter.com); die gehören nicht zum Eintrag „anbieter.com".
+    return pageHost.endsWith('.' + eh) && coversSubdomains(eh) && registrable(pageHost) === registrable(eh);
 }
 
 /**
@@ -135,11 +139,23 @@ export function matchesOrUnset(entryUrls, pageUrl, mode) {
 function isLocalHost(h) {
     return h === 'localhost' || h.endsWith('.localhost') || h === '127.0.0.1' || h === '[::1]';
 }
+/**
+ * Host im eigenen Netz: private Adresse, Name ohne Punkt oder eine Endung, die es im
+ * Internet nicht gibt. Dort ist http üblich (Router, Drucker, NAS).
+ */
+export function isPrivateHost(h) {
+    h = String(h || '').toLowerCase();
+    if (!h || isLocalHost(h)) return true;
+    if (isIp(h)) return /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h) || /^\[(f[cd]|fe[89ab])/.test(h);
+    if (!h.includes('.')) return true;
+    return /(^|\.)(local|lan|internal|intranet|home|corp|localdomain|home\.arpa|fritz\.box|test|example|invalid)$/.test(h);
+}
 
 /**
- * Soll ein Eintrag, der nur mit `https://` hinterlegt ist, auf einer unverschlüsselten
- * Seite ausgefüllt werden? Dann könnte jemand in der Leitung mitlesen. Der eigene
- * Rechner und Einträge ohne Schema oder mit `http://` lösen keine Warnung aus.
+ * Soll ein Eintrag auf einer unverschlüsselten Seite ausgefüllt werden, obwohl er
+ * nicht ausdrücklich mit `http://` hinterlegt ist? Dann könnte jemand in der Leitung
+ * mitlesen. Keine Warnung gibt es für den eigenen Rechner, für Einträge mit `http://`
+ * und – bei Einträgen ohne Schema – für Hosts im eigenen Netz.
  * @param {string|string[]} entryUrls
  * @param {string} pageUrl
  * @param {string} [mode]
@@ -152,7 +168,10 @@ export function schemeDowngrade(entryUrls, pageUrl, mode) {
     const pageHost = host(pageUrl);
     const m = mode === 'never' ? 'sub' : (mode || 'sub');
     const hit = list(entryUrls).filter(raw => hostMatches(host(raw).replace(/^\*\./, ''), pageHost, m));
-    return hit.some(u => /^https:\/\//i.test(u)) && !hit.some(u => /^http:\/\//i.test(u));
+    if (!hit.length || hit.some(u => /^http:\/\//i.test(u))) return false;
+    if (hit.some(u => /^https:\/\//i.test(u))) return true;
+    // Ohne Schema hinterlegt: im Internet gilt https als gemeint.
+    return !isPrivateHost(pageHost);
 }
 
 /**
@@ -163,11 +182,14 @@ export function schemeDowngrade(entryUrls, pageUrl, mode) {
  * @return {boolean}
  */
 export function rpAllowed(rpId, pageHostname) {
-    rpId = String(rpId || '').toLowerCase();
-    const h = String(pageHostname || '').toLowerCase();
+    rpId = String(rpId || '').toLowerCase().replace(/\.$/, '');
+    const h = String(pageHostname || '').toLowerCase().replace(/\.$/, '');
     if (!rpId || !h || !/^[a-z0-9.-]+$/.test(rpId)) return false;
     if (h === rpId) return true;
-    return h.endsWith('.' + rpId) && coversSubdomains(rpId);
+    // Eine IP-Adresse steht nur für sich; sonst muss die Seite in derselben
+    // registrierbaren Domain liegen wie die Relying Party.
+    if (isIp(h)) return false;
+    return h.endsWith('.' + rpId) && coversSubdomains(rpId) && registrable(h) === registrable(rpId);
 }
 
 export const MATCH_MODES = ['sub', 'host', 'domain', 'never'];

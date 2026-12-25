@@ -3,7 +3,7 @@
  */
 import { t } from '../lib/i18n.js';
 import { S, API_FEATURES, closeDetailTimers, indexEntries } from './state.js';
-import { $, q, qa, esc, escAttr, monogram, openOptions, setStatus, showToast, showView } from './ui.js';
+import { $, q, qa, esc, escAttr, monogram, openOptions, setIcon, setStatus, showToast, showView } from './ui.js';
 import { boot } from './boot.js';
 import { showLockScreen } from './lock.js';
 import { openDetail } from './detail.js';
@@ -167,7 +167,7 @@ function entryHtml(e, fill) {
           + '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></button>'
         : '';
     return `
-        <div class="entry" role="button" tabindex="0" data-id="${e.id}" data-act="${fill ? 'fill' : 'open'}" data-domain="${escAttr(e.favicon_domain)}" title="${escAttr(fill ? t('Auf dieser Seite ausfüllen') : firstUrl)}" aria-label="${escAttr(label)}">
+        <div class="entry" role="button" tabindex="0" data-id="${escAttr(e.id)}" data-act="${fill ? 'fill' : 'open'}" data-domain="${escAttr(e.favicon_domain)}" title="${escAttr(fill ? t('Auf dieser Seite ausfüllen') : firstUrl)}" aria-label="${escAttr(label)}">
             <div class="entry-icon">${monogram(e.title)}</div>
             <div class="entry-info">
                 <div class="entry-title">${e.favorite ? '<span class="entry-fav" title="' + escAttr(t('Favorit')) + '">&#9733;</span>' : ''}${esc(e.title)}</div>
@@ -216,7 +216,7 @@ function loadFavicons(container) {
         chrome.runtime.sendMessage({ type: 'GET_FAVICON', id }, resp => {
             if (resp?.dataUrl) {
                 const ic = q('.entry-icon', row);
-                if (ic) ic.innerHTML = '<img src="' + resp.dataUrl + '" alt="">';
+                if (ic) setIcon(ic, resp.dataUrl);
             }
         });
     });

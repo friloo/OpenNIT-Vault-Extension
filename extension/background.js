@@ -22,12 +22,15 @@ import { clearClipboard } from './bg/clipboard.js';
 import { dropPendingFills, fillFromShortcut } from './bg/fill.js';
 import { dropCapture } from './bg/captures.js';
 import { dropArmedTotp } from './bg/totp.js';
+import { EXPIRE_ALARM, RETRY_ALARM, onUnlockExpired, retryPendingLock, syncLockAtStart } from './bg/lock.js';
 import { closeViewsOfTab } from './bg/inpage.js';
 
 const ready = initI18n().catch(() => {});
 onLangChange(() => {});
 listen(ready);
 initUi(ready);
+// Nach einem Neustart des Browsers: beim Server sperren, was dort noch offen ist.
+syncLockAtStart().catch(() => {});
 
 chrome.tabs.onRemoved.addListener(tabId => {
     dropPendingFills(tabId);
@@ -53,6 +56,8 @@ chrome.runtime.onInstalled.addListener(() => {
 // Zwischenspeicher alle fünf Minuten leeren; Zwischenablage nach Ablauf der Frist.
 chrome.alarms.create('clearCache', { periodInMinutes: 5 });
 chrome.alarms.onAlarm.addListener(async alarm => {
+    if (alarm.name === EXPIRE_ALARM) await onUnlockExpired();
+    if (alarm.name === RETRY_ALARM) await retryPendingLock();
     if (alarm.name === 'clearCache') expireCaches();
     if (alarm.name === 'clipClear') await clearClipboard();
 });

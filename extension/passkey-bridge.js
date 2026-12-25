@@ -25,7 +25,10 @@
             catch (e) { resolve(null); }
         });
     }
-    function reply(id, result) { window.postMessage({ [RES]: true, id, result }, '*'); }
+    // Die Antwort geht nur an ein Dokument dieser Herkunft – nicht an eines, zu dem das
+    // Fenster inzwischen gewechselt haben könnte.
+    const ownOrigin = (location.origin && location.origin !== 'null') ? location.origin : '*';
+    function reply(id, result) { window.postMessage({ [RES]: true, id, result }, ownOrigin); }
 
     async function serverReady() {
         if (apiVersion === null) {

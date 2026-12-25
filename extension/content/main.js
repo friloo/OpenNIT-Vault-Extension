@@ -121,7 +121,7 @@ function onFocusIn(e) {
     // Beim Betreten des 2FA-Feldes einen frischen Code bereitlegen.
     if (F.isOtpField(e.target) && F.isVisible(e.target)) serveArmedTotp([e.target], false);
     // Setzt das Ausfüllen selbst den Fokus, soll die Liste nicht erneut aufgehen.
-    if (fillingInProgress) return;
+    if (fillingInProgress || quietRefocus) return;
     maybeShow(e.target);
 }
 function onPointerDown(e) {
@@ -165,25 +165,22 @@ function onDocClick(e) {
     if (e.target === currentField) return;
     hideDrop();
     // Absenden per Knopf (auch ohne <form>): das Passwortfeld im selben Bereich erfassen.
-    const btn = e.target && e.target.closest ? e.target.closest('button,input[type="submit"],[role="button"]') : null;
+    const btn = e.isTrusted && e.target && e.target.closest ? e.target.closest('button,input[type="submit"],[role="button"]') : null;
     if (btn && F.isVisible(btn) && F.looksLikeSubmit(btn)) {
         const pw = F.findPasswordField(btn);
         if (pw && pw.value) captureFrom(pw);
     }
 }
 function onKeyDown(e) {
+    // Nur echte Tastendrücke zählen – nachgestellte der Seite nicht.
+    if (!e.isTrusted) return;
     if (e.key === 'Enter' && e.target && F.isPasswordField(e.target)) captureFrom(e.target);
-    // Nur echte Tastendrücke steuern die Liste – nachgestellte der Seite nicht.
-    if (!drop || !e.isTrusted) return;
+    if (!drop) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        // Die Liste übernimmt die Tastatur. Gewählt wird dort, im Rahmen der Erweiterung:
+        // Enter und die Pfeiltasten kommen bei ihm an, nicht mehr hier.
         e.preventDefault();
-        drop.nav = true;
-        send({ type: 'INPAGE_KEY', token: drop.handle.token, key: e.key });
-    } else if (e.key === 'Enter' && drop.nav) {
-        // Enter wählt nur, was vorher mit den Pfeiltasten markiert wurde; sonst
-        // sendet es wie gewohnt das Formular ab.
-        e.preventDefault();
-        send({ type: 'INPAGE_KEY', token: drop.handle.token, key: 'Enter' });
+        drop.handle.focus();
     } else if (e.key === 'Escape') {
         hideDrop();
         currentField = null;
@@ -228,20 +225,33 @@ function renderDrop(field, token) {
     hideDrop();
     const rect = field.getBoundingClientRect();
     if (rect.width === 0) { send({ type: 'INPAGE_CLOSE', token }); return; }
-    const mine = { handle: null, field, nav: false };
+    const mine = { handle: null, field };
     mine.handle = VaultFrames.create(token, 'list', {
         rect,
         on(ev, msg) {
-            if (ev === 'otp') fillOtp(field, msg.code);
+            if (ev === 'refocus') quietFocus(field);
+            else if (ev === 'otp') fillOtp(field, msg.code);
             else if (ev === 'generate') fillGeneratedPassword(field);
             else if (ev === 'passkey') {
                 const c = window.__onvConditionalPasskey;
                 if (c) c.resolve(msg.result);
             }
         },
-        onClose() { if (drop === mine) drop = null; },
+        onClose(hadFocus) {
+            if (drop === mine) drop = null;
+            // Lag die Tastatur in der Liste, geht sie zurück ins Feld.
+            if (hadFocus) quietFocus(field);
+        },
     });
     drop = mine;
+}
+// Fokus zurück ins Feld, ohne dass die Liste deshalb erneut aufgeht.
+let quietRefocus = false;
+function quietFocus(field) {
+    if (!field || !field.isConnected) return;
+    quietRefocus = true;
+    try { field.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+    quietRefocus = false;
 }
 function hideDrop() {
     showGen++;
@@ -394,7 +404,7 @@ let captureCheck = false;
 
 function onSubmitCapture(e) {
     const form = e.target;
-    if (!form || !form.querySelector) return;
+    if (!e.isTrusted || !form || !form.querySelector) return;
     const pw = F.collectInputs(form).find(F.isPasswordField);
     if (pw && pw.value) captureFrom(pw);
 }

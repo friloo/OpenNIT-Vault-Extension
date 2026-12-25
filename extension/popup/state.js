@@ -5,6 +5,8 @@
  * unter popup/ halten darüber hinaus nur, was ihnen allein gehört.
  */
 export const S = {
+    /** dieses Popup wechselt gerade selbst die Instanz */
+    switching: false,
     /** @type {any[]|null} alle Einträge; null, solange nichts geladen ist */
     allEntries: null,
     /** @type {any[]} Einträge, die zur geöffneten Seite passen */

@@ -4,9 +4,11 @@
  * Diese Seite läuft als Rahmen der Erweiterung auf einer Webseite und zeigt die
  * Vorschlagsliste, den Speichern-Hinweis, die Passkey-Dialoge und kurze Meldungen.
  * Die Webseite kann den Inhalt weder lesen noch Klicks darin auslösen. Was sie
- * kann, ist den Rahmen überdecken oder verschieben, um einen Klick unterzuschieben.
- * Deshalb zählt ein Klick erst, wenn der Browser bestätigt, dass der Rahmen eine
- * Weile unverdeckt zu sehen war. Kann er das nicht bestätigen, braucht es zwei Klicks.
+ * kann, ist den Rahmen überdecken, verschieben oder verkleinern, um einen Klick
+ * unterzuschieben. Deshalb zählt ein Klick nur, wenn der Browser bestätigt, dass
+ * genau das angeklickte Element eine Weile vollständig, unverdeckt und in normaler
+ * Größe zu sehen war. Kann er das nicht bestätigen, geschieht nichts – dann bleibt
+ * der Weg über das Symbol der Erweiterung.
  *
  * Der Rahmen erfährt beim Hintergrunddienst mit seiner Marke, was er zeigen soll,
  * und meldet dorthin, was der Nutzer gewählt hat. Mit der Webseite spricht er nicht.
@@ -17,7 +19,9 @@ const token = decodeURIComponent(location.hash.slice(1));
 const root = /** @type {HTMLElement} */ (document.getElementById('root'));
 const live = /** @type {HTMLElement} */ (document.getElementById('live'));
 const bornAt = performance.now();
-const ARM_MS = 250;        // so lange muss der Rahmen sichtbar gewesen sein
+const ARM_MS = 250;        // so lange muss das Element sichtbar gewesen sein
+const DWELL_MS = 150;      // so lange muss der Zeiger schon im Rahmen gewesen sein
+const KEY_ARM_MS = 600;    // frühestens dann zählt eine Taste in einem Dialog
 const CONFIRM_MIN = 350;   // frühestens so viel später zählt der zweite Klick
 const CONFIRM_MAX = 6000;
 
@@ -32,32 +36,73 @@ const act = (name, more) => send(Object.assign({ type: 'INPAGE_ACT', act: name }
 function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 function say(text) { live.textContent = ''; setTimeout(() => { live.textContent = text; }, 30); }
 
-// ── Ist der Rahmen wirklich zu sehen? ───────────────────────────────────────
-let visibleSince = 0;
+// ── Ist das Element wirklich zu sehen? ──────────────────────────────────────
+// Je Element: seit wann es vollständig und unverdeckt sichtbar ist. Ein Ausschnitt
+// genügt nicht – sonst ließe sich die Liste bis auf einen Streifen beschneiden.
+/** @type {WeakMap<Element, number>} */
+const visibleSince = new WeakMap();
+/** @type {IntersectionObserver|null} */
+let io = null;
 try {
     if ('isVisible' in IntersectionObserverEntry.prototype) {
-        const io = new IntersectionObserver(entries => {
-            const e = /** @type {any} */ (entries[entries.length - 1]);
-            if (e.isIntersecting && e.isVisible) { if (!visibleSince) visibleSince = performance.now(); }
-            else visibleSince = 0;
-        }, /** @type {any} */ ({ threshold: [0, 1], trackVisibility: true, delay: 100 }));
-        // Die ganze Fläche des Rahmens: Im Dialog hat `root` selbst keine Höhe.
-        io.observe(document.documentElement);
+        io = new IntersectionObserver(entries => {
+            entries.forEach(entry => {
+                const e = /** @type {any} */ (entry);
+                if (e.isIntersecting && e.isVisible && e.intersectionRatio >= 0.99) {
+                    if (!visibleSince.has(e.target)) visibleSince.set(e.target, performance.now());
+                } else {
+                    visibleSince.delete(e.target);
+                }
+            });
+        }, /** @type {any} */ ({ threshold: [0, 0.5, 0.99, 1], trackVisibility: true, delay: 100 }));
     }
-} catch { /* ohne diese Prüfung gilt der Weg mit zwei Klicks */ }
+} catch { /* ohne diese Prüfung zählt kein Klick */ }
+/** Nimmt ein anklickbares Element in die Prüfung auf. */
+function watch(el) { if (io) io.observe(el); }
+
+// Die Seite kann den Rahmen per CSS verkleinern (zoom). Im Rahmen zeigt sich das am
+// Verhältnis von Bildpunkten zu CSS-Pixeln: Es muss dem des Hauptfensters entsprechen,
+// das der Hintergrunddienst nennt. Nach jeder Größenänderung gilt alles neu.
+let tabZoom = 0;
+function refreshZoom() {
+    const b = document.body ? document.body.getBoundingClientRect() : { width: 0, height: 0 };
+    return send({ type: 'INPAGE_SIZE', keep: true, w: Math.ceil(b.width), h: Math.ceil(b.height) }).then(r => { tabZoom = (r && Number(r.zoom)) || 0; });
+}
+let resizedAt = 0;
+window.addEventListener('resize', () => { resizedAt = performance.now(); refreshZoom(); });
+const scaleOk = () => tabZoom > 0 && window.devicePixelRatio / tabZoom >= 0.9 && window.innerWidth >= 200 && window.innerHeight >= 40;
+
+// Zeiger schon eine Weile im Rahmen? Schiebt die Seite die Liste erst kurz vor dem
+// Klick unter den Zeiger, ist er das nicht.
+let enteredAt = 0;
+document.addEventListener('mouseover', ev => { if (ev.isTrusted && !enteredAt) enteredAt = performance.now(); }, true);
+document.documentElement.addEventListener('mouseleave', ev => { if (ev.isTrusted) enteredAt = 0; });
+const dwelled = () => !!enteredAt && performance.now() - enteredAt >= DWELL_MS;
+
 const old = () => performance.now() - bornAt >= ARM_MS;
-/** Unverdeckt und lange genug sichtbar: Ein einzelner Klick genügt. */
-const seen = () => !!visibleSince && performance.now() - visibleSince >= ARM_MS;
+/** Vollständig, unverdeckt und in normaler Größe lange genug sichtbar. */
+function seen(el) {
+    const since = visibleSince.get(el);
+    const now = performance.now();
+    if (!scaleOk()) { refreshZoom(); return false; }   // etwa nach einem Zoom des Browsers: neu abfragen
+    return since !== undefined && now - since >= ARM_MS && now - resizedAt >= ARM_MS;
+}
+
+const HIDDEN_TEXT = () => t('Nicht sicher sichtbar – bitte das Symbol der Erweiterung nutzen');
 
 /**
- * Führt `run` nach einem echten Klick aus. Ist die Sichtbarkeit nicht bestätigt oder
- * verlangt die Zeile ausdrücklich eine Bestätigung, zeigt `ask` den Hinweis und erst
- * der zweite Klick zählt.
- * @param {HTMLElement} el
- * @param {{needConfirm?: boolean, ask: (why: 'hidden'|'confirm') => void, run: (confirmed: boolean) => void}} o
+ * Führt `run` nach einem echten Klick oder Tastendruck auf `el` aus.
+ *
+ * Ohne bestätigte Sichtbarkeit geschieht nichts (`ask('hidden')` zeigt den Grund).
+ * Ein einzelner Klick genügt, wenn der Zeiger schon im Rahmen war und das Element
+ * keine ausdrückliche Bestätigung verlangt; sonst zählt erst der zweite Klick.
+ * @param {HTMLElement} el  muss mit watch() angemeldet sein
+ * @param {{needConfirm?: boolean, key?: boolean, ask: (why: 'hidden'|'again'|'confirm') => void, run: (confirmed: boolean) => void}} o
+ *        key: per Tastatur ausgelöst (der Zeiger spielt dann keine Rolle)
  */
 function guarded(el, o) {
     if (!old()) return;
+    if (!seen(el)) { delete el.dataset.askedAt; o.ask('hidden'); return; }
     const first = Number(el.dataset.askedAt || 0);
     const now = performance.now();
     if (first && now - first >= CONFIRM_MIN && now - first <= CONFIRM_MAX) {
@@ -66,15 +111,15 @@ function guarded(el, o) {
         return;
     }
     if (first && now - first < CONFIRM_MIN) return;
-    if (seen() && !o.needConfirm) { o.run(false); return; }
+    if (!o.needConfirm && (o.key || dwelled())) { o.run(false); return; }
     el.dataset.askedAt = String(now);
-    o.ask(seen() ? 'confirm' : 'hidden');
+    o.ask(o.needConfirm ? 'confirm' : 'again');
 }
 
 function reportSize(el) {
     const tell = () => {
         const r = el.getBoundingClientRect();
-        send({ type: 'INPAGE_SIZE', w: Math.ceil(r.width), h: Math.ceil(r.height) });
+        send({ type: 'INPAGE_SIZE', w: Math.ceil(r.width), h: Math.ceil(r.height) }).then(a => { if (a && Number(a.zoom)) tabZoom = Number(a.zoom); });
     };
     tell();
     try { new ResizeObserver(tell).observe(el); } catch { /* ignore */ }
@@ -96,7 +141,7 @@ function renderList(v, label) {
     hd.innerHTML = WORDMARK + '<span class="hd-app">' + esc(v.mode === 'otp' ? t('2FA-Code') : label) + '</span>';
     box.appendChild(hd);
 
-    /** @type {{el: HTMLElement, fire: () => void, text: string}[]} */
+    /** @type {{el: HTMLElement, fire: (key?: boolean) => void, text: string}[]} */
     const rows = [];
     const select = (row, announce) => {
         rows.forEach(r => { r.el.classList.toggle('selected', r === row); r.el.setAttribute('aria-selected', r === row ? 'true' : 'false'); });
@@ -108,7 +153,7 @@ function renderList(v, label) {
     /**
      * @param {string} html
      * @param {string} text  Ansage für Bildschirmleser
-     * @param {{needConfirm?: boolean, confirmText?: string, run: (confirmed: boolean) => void}} o
+     * @param {{needConfirm?: boolean, confirmText?: string, confirmKeyText?: string, run: (confirmed: boolean) => void}} o
      */
     const addRow = (html, text, o) => {
         const el = document.createElement('div');
@@ -117,12 +162,15 @@ function renderList(v, label) {
         el.setAttribute('role', 'option');
         el.setAttribute('aria-selected', 'false');
         el.innerHTML = html;
-        const fire = () => guarded(el, {
+        const fire = key => guarded(el, {
             needConfirm: o.needConfirm,
+            key,
             ask(why) {
                 const sub = el.querySelector('.s');
-                const msg = why === 'confirm' && o.confirmText ? o.confirmText : t('Erneut klicken zum Bestätigen');
-                if (sub) { sub.textContent = msg; sub.className = 's warn'; }
+                const msg = why === 'hidden' ? HIDDEN_TEXT()
+                    : why === 'confirm' && o.confirmText ? (key ? o.confirmKeyText : o.confirmText)
+                    : key ? t('Erneut Enter drücken zum Bestätigen') : t('Erneut klicken zum Bestätigen');
+                if (sub) { sub.textContent = msg; sub.className = 's warn'; sub.setAttribute('title', msg); }
                 say(msg);
             },
             run: o.run,
@@ -134,10 +182,11 @@ function renderList(v, label) {
             ev.preventDefault();
             if (!ev.isTrusted || ev.button !== 0) return;
             if (/** @type {HTMLElement} */ (ev.target).closest('.chip')) return;
-            fire();
+            fire(false);
         });
         rows.push(row);
         box.appendChild(el);
+        watch(el);
         return el;
     };
 
@@ -173,6 +222,7 @@ function renderList(v, label) {
                 // Ein https-Eintrag auf einer unverschlüsselten Seite: nie mit einem Klick.
                 needConfirm: !otp && entry.insecure,
                 confirmText: t('Unverschlüsselt – erneut klicken zum Ausfüllen'),
+                confirmKeyText: t('Unverschlüsselt – erneut Enter drücken zum Ausfüllen'),
                 run: confirmed => act(otp ? 'otp' : 'fill', { id: entry.id, confirm: confirmed }),
             });
         // Symbol der Seite aus dem Zwischenspeicher des Servers (kein Abruf bei Dritten)
@@ -197,10 +247,14 @@ function renderList(v, label) {
             chip.setAttribute('aria-label', t('2FA-Code kopieren'));
             chip.addEventListener('mousedown', ev => {
                 ev.preventDefault(); ev.stopPropagation();
-                if (!ev.isTrusted || ev.button !== 0 || !old()) return;
-                act('totp-copy', { id: entry.id });
+                if (!ev.isTrusted || ev.button !== 0) return;
+                guarded(chip, {
+                    ask(why) { chip.title = why === 'hidden' ? HIDDEN_TEXT() : t('Erneut klicken zum Bestätigen'); say(chip.title); },
+                    run: () => act('totp-copy', { id: entry.id }),
+                });
             });
             el.appendChild(chip);
+            watch(chip);
         }
     });
 
@@ -213,15 +267,50 @@ function renderList(v, label) {
     say(rows.length === 1 ? t('Ein Vorschlag aus dem Tresor. Mit Pfeil nach unten auswählen.')
         : t('{n} Vorschläge aus dem Tresor. Mit den Pfeiltasten auswählen.', { n: rows.length }));
 
-    // Pfeiltasten und Enter kommen aus dem Feld der Seite über den Hintergrunddienst.
-    // Nachrichten von Inhaltsskripten (Absender mit Tab) zählen nicht.
-    chrome.runtime.onMessage.addListener((msg, sender) => {
-        if (!msg || msg.type !== 'INPAGE_KEY' || sender.tab || sender.id !== chrome.runtime.id || !rows.length) return;
-        const idx = rows.findIndex(r => r.el.classList.contains('selected'));
-        if (msg.key === 'ArrowDown') select(rows[Math.min(idx + 1, rows.length - 1)], true);
-        else if (msg.key === 'ArrowUp') select(rows[Math.max(idx - 1, 0)], true);
-        else if (msg.key === 'Enter' && idx >= 0) rows[idx].fire();
+    // Tastatur. Drückt der Nutzer im Feld der Seite eine Pfeiltaste, gibt das
+    // Inhaltsskript dem Rahmen den Fokus. Gewählt wird ausschließlich mit echten
+    // Tasten, die hier im Rahmen ankommen – die Seite kann sie weder nachmachen noch
+    // weiterreichen. Enter zählt erst nach einer echten Pfeiltaste.
+    let keyNav = false;
+    const move = dir => {
+        const idx = rows.findIndex(row => row.el.classList.contains('selected'));
+        const next = idx < 0 ? (dir > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, idx + dir));
+        select(rows[next], true);
+    };
+    let downInFrame = false;
+    document.addEventListener('keydown', ev => {
+        if (!ev.isTrusted || !rows.length) return;
+        if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+            ev.preventDefault();
+            downInFrame = true;
+            keyNav = true;
+            move(ev.key === 'ArrowDown' ? 1 : -1);
+        } else if (ev.key === 'Enter') {
+            ev.preventDefault();
+            const idx = rows.findIndex(row => row.el.classList.contains('selected'));
+            if (keyNav && idx >= 0) rows[idx].fire(true);
+        } else if (ev.key === 'Escape') {
+            ev.preventDefault();
+            act('close');
+        } else if (ev.key === 'Tab' || ev.key === 'Backspace' || ev.key.length === 1) {
+            // Der Nutzer will weiter tippen: Fokus zurück ins Feld der Seite.
+            act('blur');
+        }
     });
+    // Bekommt die Liste die Tastatur, ist der erste Vorschlag markiert. Das allein
+    // erlaubt noch kein Enter: Den Fokus kann auch die Seite hierher setzen.
+    window.addEventListener('focus', () => {
+        if (rows.length && !rows.some(row => row.el.classList.contains('selected'))) select(rows[0], true);
+    });
+    // Die Pfeiltaste, die den Fokus hergebracht hat, wurde noch im Feld der Seite
+    // gedrückt; losgelassen wird sie hier. Das ist ein echtes Ereignis im Rahmen und
+    // zählt wie der erste Schritt in die Liste.
+    document.addEventListener('keyup', ev => {
+        if (!ev.isTrusted || !rows.length || (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp')) return;
+        if (!downInFrame) keyNav = true;
+        downInFrame = false;
+    });
+    window.addEventListener('blur', () => { keyNav = false; downInFrame = false; rows.forEach(row => delete row.el.dataset.askedAt); });
 }
 
 // ── Ziel im Tresor (Persönlich, Team, Ordner) ───────────────────────────────
@@ -268,8 +357,16 @@ function renderSave(v) {
     const ok = /** @type {HTMLButtonElement} */ (box.querySelector('.ok'));
     const decide = decision => act('decide', { decision });
     const real = ev => ev.isTrusted && old();
+    const never = /** @type {HTMLButtonElement} */ (box.querySelector('.never'));
+    watch(ok); watch(never);
+    // Speichern, Aktualisieren und „Nie" ändern den Tresor: nur, wenn der Knopf sicher zu sehen war.
+    const checked = (btn, key, run) => guarded(btn, {
+        key,
+        ask(why) { msg.textContent = why === 'hidden' ? HIDDEN_TEXT() : t('Erneut klicken zum Bestätigen'); },
+        run,
+    });
     /** @type {HTMLElement} */ (box.querySelector('.later')).addEventListener('click', ev => { if (real(ev)) decide({ action: 'dismiss' }); });
-    /** @type {HTMLElement} */ (box.querySelector('.never')).addEventListener('click', ev => { if (real(ev)) decide({ action: 'never' }); });
+    never.addEventListener('click', ev => { if (ev.isTrusted) checked(never, ev.detail === 0, () => decide({ action: 'never' })); });
     const submit = async () => {
         ok.disabled = true;
         /** @type {any} */
@@ -287,11 +384,12 @@ function renderSave(v) {
         ok.disabled = false;
         msg.textContent = (r && r.error) || t('Speichern fehlgeschlagen.');
     };
-    ok.addEventListener('click', ev => { if (real(ev)) submit(); });
+    // detail === 0: per Tastatur ausgelöst (Enter oder Leertaste auf dem Knopf)
+    ok.addEventListener('click', ev => { if (ev.isTrusted) checked(ok, ev.detail === 0, submit); });
     box.addEventListener('keydown', ev => {
         if (!ev.isTrusted) return;
         if (ev.key === 'Escape') decide({ action: 'dismiss' });
-        if (ev.key === 'Enter' && /** @type {HTMLElement} */ (ev.target).tagName === 'INPUT' && old()) submit();
+        if (ev.key === 'Enter' && /** @type {HTMLElement} */ (ev.target).tagName === 'INPUT') checked(ok, true, submit);
     });
     // Der Hinweis verschwindet von selbst, solange niemand darin arbeitet.
     let touched = false;
@@ -328,9 +426,12 @@ function buttons(body, defs) {
         b.addEventListener('click', ev => {
             if (!ev.isTrusted) return;
             if (!d.guard) { if (old()) d.run(); return; }
-            guarded(b, { ask() { b.textContent = t('Erneut klicken zum Bestätigen'); }, run: d.run });
+            const key = ev.detail === 0;
+            if (key && performance.now() - bornAt < KEY_ARM_MS) return;
+            guarded(b, { key, ask(why) { b.textContent = why === 'hidden' ? t('Nicht sicher sichtbar') : t('Erneut klicken zum Bestätigen'); b.title = why === 'hidden' ? HIDDEN_TEXT() : ''; }, run: d.run });
         });
         row.appendChild(b);
+        if (d.guard) watch(b);
     });
     body.appendChild(row);
 }
@@ -366,14 +467,21 @@ function renderPasskeyGet(v, label) {
         it.innerHTML = '<span class="mono">' + esc(String(k.title || '?').charAt(0).toUpperCase()) + '</span>'
             + '<span class="ti"><b>' + esc(k.title) + '</b><span>' + esc(k.who) + '</span></span>'
             + (k.team_name ? '<span class="team">' + esc(k.team_name) + '</span>' : '');
-        const pick = () => guarded(it, {
-            ask() { const s = it.querySelector('.ti span'); if (s) s.textContent = t('Erneut klicken zum Bestätigen'); },
+        const pick = key => guarded(it, {
+            key,
+            ask(why) { const s = it.querySelector('.ti span'); if (s) s.textContent = why === 'hidden' ? HIDDEN_TEXT() : key ? t('Erneut Enter drücken zum Bestätigen') : t('Erneut klicken zum Bestätigen'); },
             run: () => act('pick', { id: k.id }),
         });
-        // Nur echte Klicks und Tastendrücke wählen einen Passkey.
-        it.addEventListener('click', e => { if (e.isTrusted) pick(); });
-        it.addEventListener('keydown', e => { if (e.isTrusted && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(); } });
+        // Nur echte Klicks und Tastendrücke wählen einen Passkey. Eine Taste zählt erst,
+        // wenn der Dialog eine Weile steht: Wer gerade tippt, soll nichts auslösen.
+        it.addEventListener('click', e => { if (e.isTrusted) pick(false); });
+        it.addEventListener('keydown', e => {
+            if (!e.isTrusted || (e.key !== 'Enter' && e.key !== ' ')) return;
+            e.preventDefault();
+            if (!e.repeat && performance.now() - bornAt >= KEY_ARM_MS) pick(true);
+        });
         listEl.appendChild(it);
+        watch(it);
     });
     buttons(d.body, [
         { label: t('Abbrechen'), run: () => act('cancel') },
@@ -383,9 +491,20 @@ function renderPasskeyGet(v, label) {
 }
 
 function renderPasskeyCreate(v, label) {
+    if (v.exists) {
+        const d0 = dialog(label, t('Passkey schon vorhanden'), t('Für <b>{host}</b> liegt bereits ein Passkey im Tresor.', { host: esc(v.host) }));
+        buttons(d0.body, [
+            { label: t('Abbrechen'), run: () => act('cancel') },
+            { label: t('Im Browser'), run: () => act('fallback') },
+            { label: t('Verstanden'), primary: true, guard: true, run: () => act('exists') },
+        ]);
+        focusFirst(d0.body);
+        return;
+    }
     const d = dialog(label, t('Passkey im Tresor speichern?'),
-        v.suggested ? t('{rp} möchte einen Passkey für <b>{user}</b> anlegen.', { rp: esc(v.rpName), user: esc(v.suggested) })
-                    : t('{rp} möchte einen Passkey anlegen.', { rp: esc(v.rpName) }));
+        // Den Namen nennt die Seite selbst; die Adresse meldet der Browser.
+        v.suggested ? t('<b>{host}</b> ({rp}) möchte einen Passkey für <b>{user}</b> anlegen.', { host: esc(v.host), rp: esc(v.rpName), user: esc(v.suggested) })
+                    : t('<b>{host}</b> ({rp}) möchte einen Passkey anlegen.', { host: esc(v.host), rp: esc(v.rpName) }));
     let html = '<label for="pk-entry">' + esc(t('Ablegen bei')) + '</label><select id="pk-entry">';
     (v.entries || []).forEach(e => {
         html += '<option value="' + esc(e.id) + '">' + esc(e.title) + (e.username ? ' (' + esc(e.username) + ')' : '') + (e.team_name ? ' – ' + esc(e.team_name) : '') + '</option>';
@@ -465,6 +584,7 @@ async function start() {
     const label = typeof r.label === 'string' ? r.label : '';
     const v = r.view || {};
     document.body.dataset.kind = r.kind;
+    tabZoom = Number(r.zoom) || 0;
     if (r.kind === 'list') renderList(v, label);
     else if (r.kind === 'save') renderSave(v);
     else if (r.kind === 'passkey-get') renderPasskeyGet(v, label);

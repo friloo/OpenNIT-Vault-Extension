@@ -7,7 +7,7 @@
  */
 import { t } from '../lib/i18n.js';
 import { S, API_FEATURES, API_EXTRAS, closeDetailTimers } from './state.js';
-import { $, activeTab, confirmStep, copySecret, hostOf, monogram, resetConfirm, showToast, showView } from './ui.js';
+import { $, activeTab, confirmStep, copySecret, hostOf, monogram, resetConfirm, setIcon, showToast, showView } from './ui.js';
 import { showLockScreen } from './lock.js';
 import { onSearch, reload } from './list.js';
 import { fillErrorText, fillOnTab, passwordUnavailable } from './fill.js';
@@ -35,7 +35,7 @@ export function openDetail(id) {
     if (e.favicon_domain) {
         chrome.runtime.sendMessage({ type: 'GET_FAVICON', id }, resp => {
             if (resp?.dataUrl && S.detail && S.detail.id === String(id)) {
-                icon.innerHTML = '<img src="' + resp.dataUrl + '" alt="">';
+                setIcon(icon, resp.dataUrl);
             }
         });
     }

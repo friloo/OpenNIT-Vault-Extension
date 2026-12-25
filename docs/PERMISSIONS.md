@@ -35,8 +35,7 @@ der Herkunft der Erweiterung. So kann die Webseite weder lesen, was dort steht, 
 Damit ein Inhaltsskript diesen Rahmen in eine Seite setzen darf, muss die Datei hier genannt sein.
 
 **Eingrenzung:** Es ist genau eine Datei. Mit `use_dynamic_url` wechselt ihre Adresse je Sitzung; über die
-feste Kennung der Erweiterung lässt sie sich nicht laden, und Webseiten können daran nicht erkennen, ob die
-Erweiterung installiert ist. Der Rahmen zeigt nur etwas, wenn er eine gültige Einmal-Marke des
+feste Kennung der Erweiterung lässt sie sich nicht laden. Der Rahmen zeigt nur etwas, wenn er eine gültige Einmal-Marke des
 Hintergrunddienstes einlöst. Stylesheet, Skript und Logo lädt er selbst aus dem Paket; sie stehen nicht in
 der Liste.
 

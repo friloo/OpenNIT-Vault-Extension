@@ -17,7 +17,13 @@ import * as VaultUrl from '../lib/urlmatch.js';
 export function rpAllowedFor(rpId, pageUrl, frameId) {
     if (frameId) return false;
     let hostname = '';
-    try { hostname = new URL(pageUrl || '').hostname; } catch (e) { return false; }
+    try {
+        const u = new URL(pageUrl || '');
+        hostname = u.hostname;
+        // Wie im Browser: Passkeys nur über https oder auf dem eigenen Rechner. Auf einer
+        // unverschlüsselten Seite könnte sonst jemand in der Leitung die Anfrage stellen.
+        if (u.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(hostname) && !hostname.endsWith('.localhost')) return false;
+    } catch (e) { return false; }
     return VaultUrl.rpAllowed(rpId, hostname);
 }
 function b64urlOf(bytes) {

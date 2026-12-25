@@ -20,6 +20,29 @@ function newId() {
     return Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
 }
 export function cleanUrl(raw) { return String(raw || '').trim().replace(/\/+$/, ''); }
+/**
+ * Eine Adresse, an die die Erweiterung Anmeldung und Schlüssel schicken darf: https,
+ * oder http nur für den eigenen Rechner; ohne Zugangsdaten, Abfrage oder Anker.
+ */
+export function validServerUrl(url) {
+    try {
+        const u = new URL(String(url || ''));
+        if (u.username || u.password || u.search || u.hash) return false;
+        if (u.protocol === 'https:') return !!u.hostname;
+        return u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+    } catch (e) { return false; }
+}
+/** Einstellungen je Eintrag, die zu einer Instanz gehören: ohne die genannte. */
+async function perEntryWithout(id) {
+    const c = await local.get(['matchModes', 'usedEntries']);
+    const out = {};
+    ['matchModes', 'usedEntries'].forEach(k => {
+        const all = (c[k] && typeof c[k] === 'object') ? c[k] : {};
+        delete all[id];
+        out[k] = all;
+    });
+    return out;
+}
 
 // Alles, was die Liste liest und danach schreibt, läuft nacheinander. Sonst schreibt
 // eine Stelle einen Stand zurück, den eine andere inzwischen geändert hat.
@@ -110,7 +133,7 @@ async function commit(list, inst, extra) {
 /**
  * Macht eine andere Instanz zur aktiven.
  * @param {string} id
- * @param {() => Promise<void>} [beforeLeave]  läuft noch gegen die alte Instanz (dort sperren)
+ * @param {() => Promise<any>} [beforeLeave]  läuft noch gegen die alte Instanz (dort sperren)
  */
 export async function switchInstance(id, beforeLeave) {
     const before = await loadInstances();
@@ -135,33 +158,61 @@ export async function switchInstance(id, beforeLeave) {
  * ihre Anmeldung gilt dann nicht mehr, denn sie gehört zum alten Server.
  * @param {string} rawUrl
  * @param {{replace?: boolean}} [opts]
+ * @param {() => Promise<any>} [beforeLeave]  läuft noch gegen die bisher aktive Instanz (dort sperren)
  */
-export function setInstanceUrl(rawUrl, opts) {
+export async function setInstanceUrl(rawUrl, opts, beforeLeave) {
     const url = cleanUrl(rawUrl);
-    if (!url) return Promise.resolve({ ok: false, error: t('Adresse fehlt.') });
-    return serial(async () => {
+    if (!url) return { ok: false, error: t('Adresse fehlt.') };
+    if (!validServerUrl(url)) return { ok: false, error: t('Adresse ungültig.') };
+    // Die bisher aktive Instanz wird verlassen: dort sperren, solange ihr Zugang noch gilt.
+    const before = await loadInstances();
+    if (before.active && before.active.serverUrl !== url && beforeLeave) {
+        try { await beforeLeave(); } catch (e) { /* die alte Instanz ist nicht erreichbar */ }
+    }
+    let dropped = null;
+    const r = await serial(async () => {
         const { list, active } = await load();
         if (active && active.serverUrl === url) return { ok: true, changed: false, id: active.id };
         let target = list.find(i => i.serverUrl === url) || null;
+        let extra;
         if (!target && opts && opts.replace && active) {
+            // Die Anmeldung gehört zum alten Server und wird dort widerrufen; was je
+            // Eintrag eingestellt war, gilt für den neuen Server nicht.
+            dropped = { serverUrl: active.serverUrl, refreshToken: active.refreshToken || '' };
             target = active;
             target.serverUrl = url; target.name = ''; target.refreshToken = ''; target.refreshExpiresAt = 0;
+            extra = await perEntryWithout(active.id);
         }
         if (!target) { target = { id: newId(), serverUrl: url, name: '' }; list.push(target); }
-        await commit(list, target);
+        await commit(list, target, extra);
         await resetSession();
         return { ok: true, changed: true, id: target.id };
     });
+    if (dropped) await revoke(dropped);
+    return r;
 }
 
-/** Legt die Schlüssel einer frischen Anmeldung ab und macht ihre Instanz aktiv. */
-export function storeLogin(rawUrl, tok) {
+/**
+ * Legt die Schlüssel einer frischen Anmeldung ab und macht ihre Instanz aktiv.
+ * @param {string} rawUrl
+ * @param {any} tok
+ * @param {() => Promise<any>} [beforeLeave]  läuft noch gegen die bisher aktive Instanz (dort sperren)
+ */
+export async function storeLogin(rawUrl, tok, beforeLeave) {
     const url = cleanUrl(rawUrl);
-    if (!url || !tok || !tok.refresh_token || !tok.access_token) return Promise.resolve({ ok: false, error: t('Anmeldung unvollständig.') });
-    return serial(async () => {
+    if (!url || !tok || !tok.refresh_token || !tok.access_token) return { ok: false, error: t('Anmeldung unvollständig.') };
+    if (!validServerUrl(url)) return { ok: false, error: t('Adresse ungültig.') };
+    const before = await loadInstances();
+    if (before.active && before.active.serverUrl !== url && beforeLeave) {
+        try { await beforeLeave(); } catch (e) { /* die alte Instanz ist nicht erreichbar */ }
+    }
+    let replaced = null;
+    const r = await serial(async () => {
         const { list } = await load();
         let target = list.find(i => i.serverUrl === url);
         if (!target) { target = { id: newId(), serverUrl: url, name: '' }; list.push(target); }
+        // Eine frühere Anmeldung bei derselben Adresse wird beim Server widerrufen.
+        if (target.refreshToken && target.refreshToken !== tok.refresh_token) replaced = { serverUrl: url, refreshToken: target.refreshToken };
         target.refreshToken = tok.refresh_token;
         target.refreshExpiresAt = Date.now() + (tok.refresh_expires_in || 0) * 1000;
         await commit(list, target);
@@ -169,10 +220,12 @@ export function storeLogin(rawUrl, tok) {
         await session.set({ accessToken: tok.access_token, accessExpiresAt: Date.now() + (tok.expires_in || 0) * 1000, accessFor: url });
         return { ok: true, id: target.id };
     });
+    if (replaced) await revoke(replaced);
+    return r;
 }
 
 async function revoke(inst) {
-    if (!inst || !inst.refreshToken || !/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/.test(inst.serverUrl)) return;
+    if (!inst || !inst.refreshToken || !validServerUrl(inst.serverUrl)) return;
     try {
         await fetch(inst.serverUrl + '/api/vault/extension/oauth/revoke', {
             method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -213,14 +266,12 @@ export async function removeInstance(id) {
         const { list, active } = await load();
         if (!list.some(i => i.id === id)) return { ok: true };
         const rest = list.filter(i => i.id !== id);
-        const c = await local.get(['matchModes']);
-        const modes = (c.matchModes && typeof c.matchModes === 'object') ? c.matchModes : {};
-        delete modes[id];
+        const extra = await perEntryWithout(id);
         if (active && active.id === id) {
-            await commit(rest, rest[0] || null, { matchModes: modes });
+            await commit(rest, rest[0] || null, extra);
             await resetSession();
         } else {
-            await local.set({ instances: rest, matchModes: modes });
+            await local.set(Object.assign({ instances: rest }, extra));
         }
         return { ok: true };
     });

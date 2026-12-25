@@ -49,5 +49,10 @@ export function submitPin() {
     });
 }
 export function lockNow() {
-    chrome.runtime.sendMessage({ type: 'LOCK_NOW' }, () => showLockScreen());
+    chrome.runtime.sendMessage({ type: 'LOCK_NOW' }, r => {
+        void chrome.runtime.lastError;
+        showLockScreen();
+        // Der Server führt die Entsperrung mit. War er nicht erreichbar, läuft sie dort noch.
+        if (r && r.server === false) $('lockMsg').textContent = t('Hier gesperrt. Der Server war nicht erreichbar – die Sperre dort wird nachgeholt.');
+    });
 }

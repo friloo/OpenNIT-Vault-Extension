@@ -3,6 +3,9 @@
  */
 import { initI18n, locale, t, translateDom, onLangChange } from './lib/i18n.js';
 
+// Diese Seite handelt beim Laden (Anmeldung, Entsperren). In einem Rahmen hat sie nichts verloren.
+if (window.top !== window) throw new Error('framed');
+
 /** @return {any} */
 function $(id) { return document.getElementById(id); }
 function send(msg) { return new Promise(r => chrome.runtime.sendMessage(msg, x => r(chrome.runtime.lastError ? null : x))); }

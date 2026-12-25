@@ -75,7 +75,9 @@ Die Oberfläche richtet sich nach der Sprache des Browsers (Deutsch oder Englisc
 |--------|------------------|
 | „Nicht verbunden" | Server-URL prüfen (endet ohne `/`?); ggf. über **„Mit OpenNIT anmelden"** neu verbinden. Ist die Instanz erreichbar (HTTPS/Zertifikat)? |
 | Keine Vorschläge auf einer Seite | Ist der Tresor per PIN gesperrt? Passt eine hinterlegte URL zur Domain? Steht der Abgleich des Eintrags auf „nie" oder „genau dieser Host"? Ist die richtige Instanz aktiv? Seite neu laden. |
-| „Erneut klicken zum Bestätigen" in der Vorschlagsliste | Die Erweiterung konnte nicht sicher feststellen, dass die Liste unverdeckt zu sehen war, etwa weil die Seite etwas darüberlegt. Ein zweiter Klick wählt den Eintrag. |
+| „Erneut klicken zum Bestätigen" in der Vorschlagsliste | Der Klick kam im selben Moment, in dem der Zeiger die Liste erreichte, oder die Seite ist unverschlüsselt. Ein zweiter Klick wählt den Eintrag. |
+| „Nicht sicher sichtbar" in der Vorschlagsliste | Die Erweiterung konnte nicht bestätigen, dass die Liste vollständig, unverdeckt und in normaler Größe zu sehen ist, etwa weil die Seite etwas darüberlegt oder ein Farbfilter über der ganzen Seite liegt. Dann füllt die Liste nicht aus. Der Weg über das Symbol der Erweiterung oder das Tastenkürzel funktioniert weiterhin. |
+| Kein „Passwort aktualisieren?" nach einer Passwortänderung | Das Angebot erscheint nur für Einträge, deren Passwort in diesem Browser schon einmal ausgefüllt, kopiert oder angesehen wurde. Den Eintrag einmal über die Erweiterung benutzen. |
 | Anmeldung scheitert bei entpackter Erweiterung | Die Rücksprungadresse der Erweiterung muss am Server eingetragen sein (siehe Abschnitt 2). |
 | „Seite nicht bereit" beim Ausfüllen | Seite einmal neu laden, damit das Inhaltsskript aktiv ist. |
 | Favicons fehlen | Werden serverseitig per Cron nachgeladen; erscheinen nach dem ersten Durchlauf. |

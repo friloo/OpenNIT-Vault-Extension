@@ -35,8 +35,10 @@ function loadInstances() {
     });
 }
 export function switchInstance() {
+    S.switching = true;
     chrome.runtime.sendMessage({ type: 'INSTANCE_SWITCH', id: $('instSelect').value }, () => {
         void chrome.runtime.lastError;
+        setTimeout(() => { S.switching = false; }, 500);
         S.allEntries = null; S.pageMatches = []; S.entryIndex = {}; S.healthMap = null; S.targets = null;
         $('hdUser').textContent = '';
         setStatus('offline', t('Nicht verbunden'));

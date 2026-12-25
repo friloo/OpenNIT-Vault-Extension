@@ -12,16 +12,16 @@
  */
 import { checkStatus, apiVersion, postOpts, formBody, ERR } from './api.js';
 import { listInstances, switchInstance, setInstanceUrl, storeLogin, logoutInstance, removeInstance } from './instances.js';
-import { lockState, doUnlock, lockNow, unlockDeviceBegin, unlockDevice } from './lock.js';
+import { lockState, doUnlock, lockNow, retryPendingLock, unlockDeviceBegin, unlockDevice } from './lock.js';
 import {
     fetchEntries, matching, hostKnown, createEntry, updateEntry, deleteEntry, restoreEntry, fetchPassword, fetchTotp, fetchFavicon,
     apiCall, getTargets, getHealth, toggleFavorite, deletePasskey, getMatchMode, setMatchMode, entryById, insecureFor,
 } from './entries.js';
-import { armTotp, totpAllowed, armedTotpCode } from './totp.js';
+import { armTotp, totpGrant, armedTotpCode } from './totp.js';
 import { setPendingCapture } from './captures.js';
 import { fillTab, takePendingFill, probeReply } from './fill.js';
 import { scheduleClipClear } from './clipboard.js';
-import { openFromPage, openCapture, keyFromPage, closeFromPage, hello, sizeFromFrame, faviconForFrame, actFromFrame, copyAndShowTotp } from './inpage.js';
+import { openFromPage, openCapture, closeFromPage, hello, sizeFromFrame, faviconForFrame, actFromFrame, copyAndShowTotp } from './inpage.js';
 import { emit, session } from './store.js';
 import { t } from '../lib/i18n.js';
 
@@ -63,9 +63,9 @@ export const MESSAGES = {
     GET_FAVICON: { page: false, frame: true, run: async (msg, sender) => (senderKind(sender) === 'frame' ? faviconForFrame(msg, sender) : { dataUrl: await fetchFavicon(msg.id) }) },
     GET_LOCK: ext(() => lockState()),
     DO_UNLOCK: ext(msg => doUnlock(msg.pin || '')),
-    LOCK_NOW: ext(async () => { await lockNow(); return { ok: true }; }),
+    LOCK_NOW: ext(async () => ({ ok: true, server: await lockNow() })),
     SCHEDULE_CLIP_CLEAR: ext(async () => { await scheduleClipClear(); return { ok: true }; }),
-    CHECK_STATUS: ext(() => checkStatus()),
+    CHECK_STATUS: ext(async () => { await retryPendingLock().catch(() => {}); return checkStatus(); }),
     GET_TARGETS: ext(() => getTargets()),
     GET_FIELDS: ext(msg => apiCall(`/api/vault/extension/entries/${msg.id}/fields`)),
     GET_HEALTH: ext(() => getHealth()),
@@ -100,28 +100,29 @@ export const MESSAGES = {
     }),
     INSTANCES: ext(() => listInstances()),
     INSTANCE_SWITCH: ext(msg => switchInstance(msg.id, lockNow)),
-    INSTANCE_SET_URL: ext(msg => setInstanceUrl(msg.serverUrl, { replace: !!msg.replace })),
-    INSTANCE_LOGIN: ext(msg => storeLogin(msg.serverUrl, msg.tokens)),
+    INSTANCE_SET_URL: ext(msg => setInstanceUrl(msg.serverUrl, { replace: !!msg.replace }, lockNow)),
+    INSTANCE_LOGIN: ext(msg => storeLogin(msg.serverUrl, msg.tokens, lockNow)),
     INSTANCE_LOGOUT: ext(msg => logoutInstance(msg.id)),
     INSTANCE_REMOVE: ext(msg => removeInstance(msg.id)),
 
     // ── Inhaltsskripte der Webseite ──
     GET_API_VERSION: { page: true, frame: true, run: async () => ({ apiVersion: await apiVersion() }) },
     INPAGE_OPEN: { page: true, frame: false, run: (msg, sender) => openFromPage(msg, sender) },
-    INPAGE_KEY: { page: true, frame: false, run: (msg, sender) => keyFromPage(msg, sender) },
     INPAGE_CLOSE: { page: true, frame: false, run: (msg, sender) => closeFromPage(msg, sender) },
     PROBE_REPLY: { page: true, frame: false, run: (msg, sender) => { probeReply(msg, sender); return { ok: true }; } },
-    TAKE_PENDING_FILL: { page: true, frame: false, run: (msg, sender) => ({ fill: takePendingFill(sender) }) },
+    TAKE_PENDING_FILL: { page: true, frame: false, run: async (msg, sender) => ({ fill: await takePendingFill(sender) }) },
     SET_PENDING_CAPTURE: { page: true, frame: false, run: async (msg, sender) => { await setPendingCapture(sender, msg.data); return { ok: true }; } },
     TAKE_PENDING_CAPTURE: { page: true, frame: false, run: (msg, sender) => openCapture(sender) },
     // Nach dem Ausfüllen: 2FA-Code kopieren und anzeigen. In die Seite kommt er nur,
     // wenn dort ein 2FA-Feld steht, in das er geschrieben wird.
     TOTP_AFTER_FILL: { page: true, frame: false, run: async (msg, sender) => {
-        if (!sender.tab || !(await totpAllowed(msg.id, sender))) return { ok: false };
+        const grant = await totpGrant(msg.id, sender);
+        if (!grant) return { ok: false };
         const code = await fetchTotp(msg.id);
         if (!code) return { ok: false };
         await copyAndShowTotp(sender.tab.id, code);
-        return msg.fill ? { ok: true, code: code.code } : { ok: true };
+        // Ins Feld darf der Code nur auf einer Seite, zu deren Adresse der Eintrag gehört.
+        return (msg.fill && grant === 'match') ? { ok: true, code: code.code } : { ok: true };
     } },
     // Ein 2FA-Feld ist aufgetaucht: den Code des vorgemerkten Eintrags bereitlegen.
     TOTP_FOR_FIELD: { page: true, frame: false, run: async (msg, sender) => {

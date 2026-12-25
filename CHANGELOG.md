@@ -13,8 +13,34 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
 - **Die Webseite erfährt nichts mehr vom Tresor:** Titel, Benutzernamen, Passwörter auf Anfrage, Signaturen
   und der Name der Instanz verlassen den Hintergrunddienst nicht mehr in Richtung Seite. In die Seite gelangt
   nur, was in ein Feld geschrieben wird.
-- **Schutz vor verdeckten Klicks:** Die Liste prüft, ob sie tatsächlich zu sehen ist. Liegt etwas darüber
-  oder hat die Seite sie unsichtbar gemacht, fragt sie nach und wählt erst beim zweiten Klick.
+- **Schutz vor untergeschobenen Klicks:** Liste, Speichern-Hinweis und Passkey-Dialog nehmen einen Klick
+  nur an, wenn das angeklickte Element vollständig, unverdeckt und in normaler Größe zu sehen war. Kann die
+  Erweiterung das nicht bestätigen, füllt sie auf der Seite nicht aus und verweist auf ihr Symbol. Verändert
+  ein Skript der Seite die Hülle der Liste, verschwindet die Liste.
+- **Tastatur in der Liste:** Nach der ersten Pfeiltaste liegt die Tastatur in der Liste der Erweiterung.
+  Auswahl und Eingabetaste kommen dort an und nicht mehr über die Webseite.
+- **2FA-Codes nur nach eigenem Ausfüllen:** Einen Code bekommt ein Tab nur für einen Eintrag, den du dort
+  gerade ausgefüllt hast.
+- **Mehrstufige Anmeldung:** Das vorgemerkte Passwort für den zweiten Schritt geht nicht mehr an eine fremde
+  Adresse, wenn der Tab inzwischen woanders ist.
+- **Speichern-Angebot:** Nur ein echtes Absenden merkt eine Anmeldung vor. Speichern, Aktualisieren und
+  „Nie" brauchen einen sicher sichtbaren Knopf.
+- **Getippte Passwörter bleiben eher im Browser:** Ob ein getipptes Passwort dem gespeicherten entspricht,
+  fragt die Erweiterung den Server nur noch für Einträge, deren Passwort in diesem Browser schon benutzt
+  wurde. „Passwort aktualisieren?" erscheint deshalb erst, wenn du den Eintrag hier einmal verwendet hast.
+- **Sperre kommt sicher am Server an:** Nach einem Neustart des Browsers sperrt die Erweiterung den Tresor
+  auch beim Server. War der Server beim Sperren nicht erreichbar, sagt das Popup das und holt die Sperre nach.
+  Beim Wechsel zu einer anderen Adresse oder Anmeldung wird die bisherige Instanz gesperrt.
+- **Alte Anmeldungen werden widerrufen:** beim Ändern der Adresse und bei einer neuen Anmeldung an derselben
+  Adresse. Ein kurzer Serverfehler meldet dich nicht mehr ab.
+- **Engerer Abgleich:** Ein Eintrag passt nicht mehr auf Kundenadressen unter der Domain eines Anbieters
+  (etwa `kunde.members.anbieter.com` für `anbieter.com`). Einträge ohne `https://` lösen auf
+  unverschlüsselten Seiten im Internet jetzt ebenfalls die Warnung aus; im eigenen Netz bleibt alles wie bisher.
+- **Passkeys nur über https:** Anfragen von unverschlüsselten Seiten gehen an den Browser. Der Dialog zum
+  Anlegen nennt die echte Adresse der Seite und nicht nur den Namen, den die Seite selbst angibt.
+- **Popup und Einstellungen:** Was der Server liefert, wird nie ungeprüft zu Inhalt der Oberfläche. Die
+  Seiten der Erweiterung betten keine fremden Inhalte ein.
+- **Veröffentlichung:** Die Abläufe auf GitHub lassen keinen Zugangsschlüssel im Arbeitsverzeichnis zurück.
 - **Zuordnung über die registrierbare Domain:** Welche Einträge zu einer Seite passen, richtet sich nach der
   Public Suffix List. Ein Eintrag für eine öffentliche Endung wie `github.io` oder `co.uk` passt nirgends
   mehr. Dieselbe Regel gilt für die Adresse, für die eine Seite einen Passkey anfragen darf.

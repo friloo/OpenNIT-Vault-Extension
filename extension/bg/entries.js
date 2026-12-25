@@ -16,7 +16,7 @@ let healthCache = null, healthTime = 0;
 let targetsCache = null, targetsTime = 0;
 let modesCache = null;   // { [entryId]: mode } der aktiven Instanz
 
-export function dropEntryCache() { cachedEntries = null; cacheTime = 0; healthCache = null; }
+export function dropEntryCache() { cachedEntries = null; cacheTime = 0; healthCache = null; targetsCache = null; }
 function dropAll() { dropEntryCache(); faviconCache.clear(); targetsCache = null; modesCache = null; }
 on('reset', dropAll);
 on('locked', () => { dropEntryCache(); faviconCache.clear(); });
@@ -97,8 +97,8 @@ export async function entryMatches(entry, url, opts) {
     return !!entry && (await matching([entry], url, opts)).length === 1;
 }
 /** Gehört der Eintrag zur Adresse des Absenders? `sender.url` setzt der Browser. */
-export async function entryMatchesSender(entryId, sender) {
-    return entryMatches(await entryById(entryId), sender.url || '');
+export async function entryMatchesSender(entryId, sender, opts) {
+    return entryMatches(await entryById(entryId), sender.url || '', opts);
 }
 /** https-Eintrag auf einer unverschlüsselten Seite? */
 export async function insecureFor(entry, url) {
@@ -145,22 +145,62 @@ async function getJson(path) {
 /** @return {Promise<string|null>} */
 export async function fetchPassword(entryId) {
     const d = await getJson(`/api/vault/extension/entries/${entryId}/password`);
+    if (d && typeof d.password === 'string') await markUsed(entryId);
     return d ? d.password : null;
+}
+
+// ── Selbst benutzte Einträge ─────────────────────────────────────────────
+// Meldet sich jemand von Hand an, fragt die Erweiterung den Server, ob das getippte
+// Passwort noch dem gespeicherten entspricht (um „Aktualisieren?" anzubieten). Dabei
+// geht das getippte Passwort an den Server. Das geschieht nur für Einträge, deren
+// Passwort in diesem Browser schon einmal benutzt wurde – ausgefüllt, kopiert,
+// angesehen oder hier gespeichert. Ein Eintrag, den jemand anderes in einen geteilten
+// Ordner gelegt hat, bringt die Erweiterung so nicht dazu, Passwörter herauszugeben.
+const USED_MAX = 5000;
+let usedQueue = Promise.resolve();
+export function markUsed(entryId) {
+    const id = String(entryId);
+    usedQueue = usedQueue.then(async () => {
+        const inst = await activeInstanceId();
+        if (!inst || !/^\d+$/.test(id)) return;
+        const c = await local.get(['usedEntries']);
+        const all = (c.usedEntries && typeof c.usedEntries === 'object') ? c.usedEntries : {};
+        const mine = Array.isArray(all[inst]) ? all[inst] : [];
+        if (mine.includes(id)) return;
+        mine.push(id);
+        all[inst] = mine.slice(-USED_MAX);
+        await local.set({ usedEntries: all });
+    }).catch(() => {});
+    return usedQueue;
+}
+/** @return {Promise<boolean>} */
+export async function wasUsed(entryId) {
+    await usedQueue;
+    const [c, inst] = await Promise.all([local.get(['usedEntries']), activeInstanceId()]);
+    const all = (c.usedEntries && typeof c.usedEntries === 'object') ? c.usedEntries : {};
+    return !!inst && Array.isArray(all[inst]) && all[inst].includes(String(entryId));
 }
 /** @return {Promise<{code: string, remaining: number}|null>} */
 export async function fetchTotp(entryId) {
     const d = await getJson(`/api/vault/extension/entries/${entryId}/totp`);
     return d ? { code: d.code, remaining: d.remaining } : null;
 }
+const FAVICON_TYPES = ['image/png', 'image/x-icon', 'image/vnd.microsoft.icon', 'image/gif', 'image/jpeg', 'image/webp'];
 export async function fetchFavicon(entryId) {
     entryId = String(entryId);
+    if (!/^\d+$/.test(entryId) || !(await isUnlocked())) return null;
     if (faviconCache.has(entryId)) return faviconCache.get(entryId);
     const at = currentEpoch();
     try {
         const res = await apiFetch(`/api/vault/extension/entries/${entryId}/favicon?fetch=1`);
         if (at !== currentEpoch()) return null;
         if (!res || !res.ok) { faviconCache.set(entryId, null); return null; }
-        const blob = await res.blob();
+        // Der Bildtyp kommt aus einer festen Liste: Was der Server als Typ nennt, landet
+        // sonst wörtlich in der Adresse des Bildes.
+        const raw = await res.blob();
+        const type = String(raw.type || '').split(';')[0].trim().toLowerCase();
+        if (!FAVICON_TYPES.includes(type) || raw.size > 512 * 1024) { faviconCache.set(entryId, null); return null; }
+        const blob = new Blob([raw], { type });
         const dataUrl = await new Promise(resolve => {
             const fr = new FileReader();
             fr.onload = () => resolve(fr.result);
@@ -186,6 +226,7 @@ export async function apiCall(path, opts = {}) {
 }
 
 export async function getTargets() {
+    if (!(await isUnlocked())) return ERR.locked();
     if (targetsCache && Date.now() - targetsTime < 60 * 1000) return targetsCache;
     if ((await apiVersion()) < 2) return ERR.tooOld();
     const at = currentEpoch();
@@ -194,6 +235,7 @@ export async function getTargets() {
     return r;
 }
 export async function getHealth() {
+    if (!(await isUnlocked())) return ERR.locked();
     if (healthCache && Date.now() - healthTime < CACHE_TTL) return healthCache;
     if ((await apiVersion()) < 2) return ERR.tooOld();
     const at = currentEpoch();
@@ -243,7 +285,10 @@ export async function createEntry(fields) {
     if (fields?.team_id) body.append('team_id', String(fields.team_id));
     if (fields?.folder_id) body.append('folder_id', String(fields.folder_id));
     appendExtras(body, fields);
-    return writeEntry('/api/vault/extension/entries', body.toString());
+    const r = await writeEntry('/api/vault/extension/entries', body.toString());
+    // Hier angelegt: Das Passwort kam aus diesem Browser.
+    if (r.ok && r.id != null) await markUsed(r.id);
+    return r;
 }
 
 /**
@@ -264,7 +309,9 @@ export async function updateEntry(entryId, fields) {
     // Ordner nur senden, wenn er sich ändern soll ('' = kein Ordner).
     if (fields?.folder_id !== undefined && fields?.folder_id !== null) body.append('folder_id', String(fields.folder_id));
     appendExtras(body, fields);
-    return writeEntry(`/api/vault/extension/entries/${entryId}`, body.toString());
+    const r = await writeEntry(`/api/vault/extension/entries/${entryId}`, body.toString());
+    if (r.ok && fields?.password) await markUsed(entryId);
+    return r;
 }
 
 /** Nur das Passwort eines Eintrags ersetzen; die übrigen Felder kommen aus der Liste. */

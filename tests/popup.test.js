@@ -29,6 +29,8 @@ function stubs() {
     ];
     let cfg = {}; try { cfg = JSON.parse(sessionStorage.getItem('__cfg') || '{}'); } catch (e) { return; }
     if (cfg.ghostFolder) entries[3].folder_id = 77;   // Ordner, den die Zielliste nicht kennt
+    // Ein Server, der Markup unterschieben will: in der Nummer eines Eintrags und im Bildtyp
+    if (cfg.hostile) { entries[1].id = '2"><img id="pwn-id" src="x">'; entries.forEach(e => { e.favicon_domain = 'x.test'; }); }
     window.__log = [];
     window.__clip = [];
     window.__closed = 0;
@@ -63,6 +65,7 @@ function stubs() {
             return { result };
         },
     };
+    if (cfg.hostile) window.__stub.GET_FAVICON = m => ({ dataUrl: String(m.id) === '1' ? 'data:image/png;base64,iVBORw0KGgo=' : 'data:image/gif"><img id="pwn-fav" src="x"><i x="' });
     window.chrome = {
         runtime: { id: 'x', lastError: undefined, getURL: p => 'chrome-extension://x/' + p,
             sendMessage(msg, cb) { window.__log.push(msg); const r = window.__stub[msg.type]; if (cb) setTimeout(() => cb(typeof r === 'function' ? r(msg) : r), cfg.slow && msg.type === 'GET_ENTRIES' ? 700 : 0); },
@@ -406,6 +409,13 @@ function stubs() {
             });
             ok('Seiten: jeder feste Text trägt seinen Schlüssel', loose.length === 0, loose);
         }
+
+        // Daten vom Server werden nie zu Markup im Popup
+        await open({ hostile: true });
+        await page.waitForTimeout(300);
+        const hostile = await page.evaluate(() => ({ rows: document.querySelectorAll('#eList .entry').length, injected: document.querySelectorAll('#pwn-id, #pwn-fav').length, icon: !!document.querySelector('#eList .entry[data-id="1"] .entry-icon img'), ones: document.querySelectorAll('#eList .entry[data-id="1"]').length, imgs: document.querySelectorAll('#eList img').length }));
+        // Nur der Eintrag mit echtem Bild bekommt eines (er steht auch unter den Favoriten).
+        ok(T('Serverdaten werden nicht zu Markup: Nummer und Bildtyp'), hostile.rows >= 7 && hostile.injected === 0 && hostile.icon && hostile.imgs === hostile.ones, hostile);
 
         ok(T('keine Seitenfehler'), errs.length === 0, errs);
         await ctx.close();

@@ -28,6 +28,9 @@ const deleted = new Set();
 const FORM_LOGIN = '<!doctype html><title>Anmeldung</title><form><input id="user" name="username" autocomplete="username"><input id="pw" type="password" name="password" autocomplete="current-password"><button type="button">Anmelden</button></form>';
 const FORM_NEW   = '<!doctype html><title>Registrierung</title><form><input id="user" autocomplete="username"><input id="pw" type="password" autocomplete="new-password"><input type="password" id="pw2"></form>';
 const FORM_OTP   = '<!doctype html><title>Zweiter Schritt</title><form><input id="code" autocomplete="one-time-code" inputmode="numeric"></form>';
+const FORM_USER  = '<!doctype html><title>Erster Schritt</title><form><input id="user" name="username" autocomplete="username"></form>';
+// Schalter, mit denen der Testserver ausfällt
+const fail = { lock: false, token: false };
 const pageFrame  = () => `<!doctype html><title>Portal</title><h1>Portal</h1><iframe id="f" src="http://sso.test:${port}/login" width="420" height="220"></iframe>`;
 
 const site = host => `http://${host}:${port}`;
@@ -56,15 +59,16 @@ const server = http.createServer((q, r) => {
             if (u.pathname === '/neu') return r.end(FORM_NEW);
             if (u.pathname === '/rahmen') return r.end(pageFrame());
             if (u.pathname === '/otp') return r.end(FORM_OTP);
+            if (u.pathname === '/nurname') return r.end(FORM_USER);
             return r.end(FORM_LOGIN);
         }
         const p = u.pathname.replace('/api/vault/extension', '');
         calls.push({ m: q.method, p, body });
         if (p === '/oauth/revoke') return json({ ok: true });
-        if (p === '/oauth/token') return json({ access_token: 'acc', refresh_token: 'ref2', expires_in: 600, refresh_expires_in: 86400 });
+        if (p === '/oauth/token') return fail.token ? json({ error: 'bad gateway' }, 502) : json({ access_token: 'acc', refresh_token: 'ref2', expires_in: 600, refresh_expires_in: 86400 });
         if (p === '/status') return json({ ok: true, user: 'Max Mustermann', app_name: 'Testinstanz', api_version: 4, device_keys: 0, pin_enabled: true });
         if (p === '/unlock') { unlocked = true; return json({ ok: true }); }
-        if (p === '/lock') { unlocked = false; return json({ ok: true }); }
+        if (p === '/lock') { if (fail.lock) return json({ error: 'nicht erreichbar' }, 503); unlocked = false; return json({ ok: true }); }
         if (!unlocked) return json({ error: 'locked' }, 423);
         if (p === '/entries' && q.method === 'GET') return json({ ok: true, entries: entries() });
         if (p === '/entries/health') return json({ ok: true, entries: {} });
@@ -78,6 +82,7 @@ const server = http.createServer((q, r) => {
         if (/^\/passkeys\/[567]\/assert$/.test(p)) return json({ ok: true, credential_id: 'QUJD', auth_data: 'YXV0aA', signature: 'c2ln', user_handle: 'dXNlcg' });
         let m;
         if ((m = /^\/entries\/(\d+)\/password$/.exec(p))) return json({ ok: true, password: 'pw-' + m[1] });
+        if ((m = /^\/entries\/(\d+)\/password\/check$/.exec(p))) return json({ ok: true, match: new URLSearchParams(body).get('password') === 'pw-' + m[1] });
         if ((m = /^\/entries\/(\d+)\/totp$/.exec(p))) return json({ ok: true, code: '123456', remaining: 20 });
         if ((m = /^\/entries\/(\d+)\/fields$/.exec(p))) return json({ ok: true, fields: [{ name: 'Kundennummer', value: '4711', is_secret: false }] });
         if ((m = /^\/entries\/(\d+)\/delete$/.exec(p))) { deleted.add(+m[1]); return json({ ok: true }); }
@@ -94,7 +99,7 @@ const SHELLS = () => [...document.documentElement.children].filter(e => e.tagNam
     .map(e => ({ root: e.shadowRoot, text: e.textContent, kids: e.children.length }));
 // Alles, was eine Seite über ihr Inhaltsskript erreichen darf. Wer hier etwas ergänzt,
 // gibt Webseiten eine neue Möglichkeit – das soll auffallen.
-const PAGE_MESSAGES = ['GET_API_VERSION', 'INPAGE_CLOSE', 'INPAGE_KEY', 'INPAGE_OPEN', 'PROBE_REPLY', 'SET_PENDING_CAPTURE', 'TAKE_PENDING_CAPTURE', 'TAKE_PENDING_FILL', 'TOTP_AFTER_FILL', 'TOTP_FOR_FIELD'];
+const PAGE_MESSAGES = ['GET_API_VERSION', 'INPAGE_CLOSE', 'INPAGE_OPEN', 'PROBE_REPLY', 'SET_PENDING_CAPTURE', 'TAKE_PENDING_CAPTURE', 'TAKE_PENDING_FILL', 'TOTP_AFTER_FILL', 'TOTP_FOR_FIELD'];
 const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_HELLO', 'INPAGE_SIZE'];
 
 (async () => {
@@ -111,11 +116,18 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     const listText = async (page, parent) => { const f = await vaultFrame(page, 'list', parent); return f ? rootText(f) : null; };
     const listShown = async (page, parent) => !!(await vaultFrame(page, 'list', parent));
     const toastText = async page => { const f = await vaultFrame(page, 'toast'); return f ? rootText(f) : null; };
-    // Echter Mausklick auf einen Vorschlag – erst, wenn die Liste Klicks annimmt.
+    // Echter Mausklick wie von einem Menschen: Der Zeiger liegt schon einen Moment auf
+    // dem Element, bevor er drückt. Ein Klick im selben Augenblick zählt nicht sofort.
+    async function calmClick(loc) {
+        await loc.hover();
+        await sleep(260);
+        await loc.click();
+    }
+    // Klick auf einen Vorschlag – erst, wenn die Liste Klicks annimmt.
     async function clickItem(page, i, parent) {
         const f = await until(() => vaultFrame(page, 'list', parent));
         await sleep(ARM_MS);
-        await f.locator('.vi').nth(i).click();
+        await calmClick(f.locator('.vi').nth(i));
         return f;
     }
     const fields = target => target.evaluate(() => ({ user: document.getElementById('user').value, pw: document.getElementById('pw').value }));
@@ -153,12 +165,46 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     const shown = await reg.evaluate(() => { const cs = getComputedStyle(document.documentElement.lastElementChild); return { opacity: cs.opacity, top: cs.top }; });
     await pageCss.evaluate(el => el.remove());
     ok('Stylesheet der Seite kann die Liste nicht verstecken oder verschieben', shown.opacity === '1' && shown.top !== '0px', shown);
-    // Macht ein Skript der Seite die Liste unsichtbar, genügt ein einzelner Klick nicht mehr
-    await reg.evaluate(() => document.documentElement.lastElementChild.style.setProperty('opacity', '0', 'important'));
-    await sleep(500);
+    // Ein Klick im selben Augenblick, in dem der Zeiger die Liste erreicht, fragt nach
+    await reg.mouse.move(5, 5);
+    await sleep(ARM_MS);
     await lf.locator('.vi').first().click();
     await sleep(300);
-    ok('Per Skript versteckte Liste nimmt keinen einzelnen Klick an', (await reg.inputValue('#pw')) === '' && /Erneut klicken/.test(await rootText(lf) || ''), await rootText(lf));
+    ok('Klick ohne Verweilen füllt nichts aus und fragt nach', (await reg.inputValue('#pw')) === '' && /Erneut klicken/.test(await rootText(lf) || ''), await rootText(lf));
+    // Fasst ein Skript der Seite die Hülle an, verschwindet die Liste
+    await reg.evaluate(() => document.documentElement.lastElementChild.style.setProperty('opacity', '0', 'important'));
+    ok('Von der Seite veränderte Hülle: die Liste verschwindet', await until(async () => !(await listShown(reg))));
+    await reg.click('#user'); await reg.click('#pw');
+    lf = await until(() => vaultFrame(reg, 'list'));
+    await reg.evaluate(() => document.body.appendChild(document.documentElement.lastElementChild));
+    ok('Von der Seite umgehängte Hülle: die Liste verschwindet', await until(async () => !(await listShown(reg))));
+    // Verkleinert die Seite alles per CSS, zählt kein Klick
+    await reg.click('#user'); await reg.click('#pw');
+    lf = await until(() => vaultFrame(reg, 'list'));
+    await reg.evaluate(() => { document.documentElement.style.zoom = '0.4'; });
+    await sleep(ARM_MS);
+    // Unter dem Zoom der Seite stimmen die Koordinaten des Testwerkzeugs nicht mehr:
+    // den Zeiger tastend auf den ersten Vorschlag führen.
+    await lf.evaluate(() => { document.addEventListener('mousemove', e => { window.__hit = !!e.target.closest('.vi'); }, true); });
+    const box = await reg.evaluate(() => { const r = document.documentElement.lastElementChild.getBoundingClientRect(); return { x: r.left, y: r.top }; });
+    let onRow = false;
+    for (const sc of [0.4, 1]) {
+        for (let dy = 6; dy < 160 && !onRow; dy += 5) {
+            await reg.mouse.move(box.x * sc + 50 * sc, box.y * sc + dy * sc);
+            onRow = await lf.evaluate(() => window.__hit === true);
+        }
+        if (onRow) break;
+    }
+    await sleep(260);
+    await reg.mouse.down(); await reg.mouse.up();
+    await sleep(300);
+    const zoomText = await rootText(lf) || '';
+    await sleep(300);
+    await reg.mouse.down(); await reg.mouse.up();
+    await sleep(300);
+    ok('Verkleinerte Liste nimmt auch zwei Klicks nicht an', onRow && (await reg.inputValue('#pw')) === '' && /Nicht sicher sichtbar/.test(zoomText) && /Nicht sicher sichtbar/.test(await rootText(lf) || ''), { onRow, zoomText });
+    await reg.evaluate(() => { document.documentElement.style.zoom = ''; });
+    await reg.mouse.move(5, 5);
     // Dasselbe, wenn die Seite etwas über die Liste legt – auch fast durchsichtig und klickdurchlässig
     await reg.keyboard.press('Escape');
     ok('Esc schließt die Liste', await until(async () => !(await listShown(reg))));
@@ -166,17 +212,18 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     lf = await until(() => vaultFrame(reg, 'list'));
     await reg.evaluate(() => { const o = document.createElement('div'); o.id = 'falle'; o.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#fff;opacity:.02;pointer-events:none'; document.documentElement.appendChild(o); });
     await sleep(ARM_MS);
-    await lf.locator('.vi').first().click();
+    await calmClick(lf.locator('.vi').first());
     await sleep(450);
-    ok('Überdeckte Liste: der erste Klick füllt nichts aus und fragt nach', (await reg.inputValue('#pw')) === '' && /Erneut klicken/.test(await rootText(lf) || ''), await rootText(lf));
-    await lf.locator('.vi').first().click();
-    ok('Überdeckte Liste: erst der zweite Klick erzeugt das Passwort', await until(async () => { const v = await reg.inputValue('#pw'); return v.length === 20 && v === await reg.inputValue('#pw2'); }));
-    ok('Meldung nach dem Erzeugen', await until(async () => /Starkes Passwort eingesetzt/.test(await toastText(reg) || '')));
-    await reg.evaluate(() => { document.getElementById('falle').remove(); document.getElementById('pw').value = ''; document.getElementById('pw2').value = ''; document.getElementById('user').focus(); });
-    // Unverdeckt genügt ein Klick
-    await reg.click('#pw');
-    await clickItem(reg, 0);
+    const coveredText = await rootText(lf) || '';
+    await calmClick(lf.locator('.vi').first());
+    await sleep(450);
+    ok('Überdeckte Liste: weder der erste noch der zweite Klick füllt etwas aus', (await reg.inputValue('#pw')) === '' && /Nicht sicher sichtbar/.test(coveredText) && /Nicht sicher sichtbar/.test(await rootText(lf) || ''), coveredText);
+    // Liegt nichts mehr darüber, genügt ein Klick
+    await reg.evaluate(() => { document.getElementById('falle').remove(); });
+    await sleep(ARM_MS);
+    await calmClick(lf.locator('.vi').first());
     ok('Echter Klick erzeugt das Passwort in beiden Feldern', await until(async () => { const v = await reg.inputValue('#pw'); return v.length === 20 && v === await reg.inputValue('#pw2'); }));
+    ok('Meldung nach dem Erzeugen', await until(async () => /Starkes Passwort eingesetzt/.test(await toastText(reg) || '')));
     // Passkeys gibt es nur in sicherem Kontext – der eigene Rechner zählt dazu.
     const secure = watch(await ctx.newPage());
     await secure.goto(`http://127.0.0.1:${port}/neu`);
@@ -251,11 +298,16 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     await portal.evaluate(() => { const u = document.getElementById('user'); ['ArrowDown', 'Enter'].forEach(k => u.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))); });
     await sleep(300);
     ok('Nachgemachte Eingabetaste füllt nichts aus', (await fields(portal)).pw === '');
-    await portal.keyboard.press('ArrowDown'); await portal.keyboard.press('ArrowDown');
+    // Tasten wie von einem Menschen: gedrückt, kurz gehalten, losgelassen
+    const tap = async key => { await portal.keyboard.down(key); await sleep(70); await portal.keyboard.up(key); await sleep(70); };
+    await tap('ArrowDown');
     lf = await vaultFrame(portal, 'list');
+    ok('Erste Pfeiltaste gibt der Liste die Tastatur und markiert den ersten Vorschlag', await until(() => lf.evaluate(() => document.hasFocus() && /Testportal Admin/.test((document.querySelector('.vi.selected') || {}).textContent || ''))));
+    await tap('ArrowDown');
     ok('Pfeiltasten markieren und sagen den Vorschlag an', await until(() => lf.evaluate(() => { const s = document.querySelector('.vi.selected'); return !!s && s.getAttribute('aria-selected') === 'true' && /Testportal Benutzer/.test(s.textContent) && /Testportal Benutzer/.test(document.getElementById('live').textContent); })));
-    await portal.keyboard.press('Enter');
+    await tap('Enter');
     ok('Eingabetaste füllt den markierten Vorschlag', await filled(portal, 'max@firma.de', 'pw-2'));
+    ok('Nach dem Ausfüllen liegt die Tastatur wieder auf der Seite', await until(() => portal.evaluate(() => document.hasFocus() && ['INPUT', 'BODY'].includes(document.activeElement.tagName))));
     await sleep(400);
     ok('Liste bleibt nach dem Ausfüllen geschlossen', (await listShown(portal)) === false);
     ok('2FA-Hinweis erscheint', await until(async () => /123 456/.test(await toastText(portal) || '')));
@@ -293,16 +345,20 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     const foreignRp = await ask(world, { type: 'INPAGE_OPEN', kind: 'passkey-get', rpId: 'example.org', challenge: 'AQID', allow: [] });
     const suffixRp = await ask(world, { type: 'INPAGE_OPEN', kind: 'passkey-get', rpId: 'test', challenge: 'AQID', allow: [] });
     ok('Passkey-Anfrage für eine fremde Adresse oder eine öffentliche Endung geht an den Browser', foreignRp.fallback === true && suffixRp.fallback === true && callsTo(/^\/passkeys/) === pkBefore, { foreignRp, suffixRp });
-    const ownRp = await ask(world, { type: 'INPAGE_OPEN', kind: 'passkey-get', rpId: 'portal.test', challenge: 'AQID', allow: [] });
-    ok('Passkey-Anfrage für die eigene Adresse: nur eine Marke, noch keine Signatur', !!ownRp && typeof ownRp.token === 'string' && Object.keys(ownRp).join() === 'token' && callsTo(/\/assert$/) === 0, ownRp);
-    ok('Seite kann den Passkey-Dialog nicht selbst bestätigen', denied(await ask(world, { type: 'INPAGE_ACT', act: 'pick', id: 5 })) && callsTo(/\/assert$/) === 0);
-    await ask(world, { type: 'INPAGE_CLOSE', token: ownRp.token });
+    // Wie im Browser: Passkeys nur über https oder auf dem eigenen Rechner
+    const plainRp = await ask(world, { type: 'INPAGE_OPEN', kind: 'passkey-get', rpId: 'portal.test', challenge: 'AQID', allow: [] });
+    ok('Passkey-Anfrage von einer unverschlüsselten Seite geht an den Browser', !!plainRp && plainRp.fallback === true && callsTo(/^\/passkeys/) === pkBefore, plainRp);
 
     // Ganzer Weg einer Passkey-Anmeldung: Seite fragt, Dialog erscheint, echter Klick wählt
     const local = `http://127.0.0.1:${port}`;
     const pk = watch(await ctx.newPage());
     await pk.goto(local + '/login');
     await pk.bringToFront();
+    const pkWorld = await contentWorld(ctx, pk);
+    const ownRp = await ask(pkWorld, { type: 'INPAGE_OPEN', kind: 'passkey-get', rpId: '127.0.0.1', challenge: 'AQID', allow: [] });
+    ok('Passkey-Anfrage für die eigene Adresse: nur eine Marke, noch keine Signatur', !!ownRp && typeof ownRp.token === 'string' && Object.keys(ownRp).join() === 'token' && callsTo(/\/assert$/) === 0, ownRp);
+    ok('Seite kann den Passkey-Dialog nicht selbst bestätigen', denied(await ask(pkWorld, { type: 'INPAGE_ACT', act: 'pick', id: 7 })) && callsTo(/\/assert$/) === 0);
+    await ask(pkWorld, { type: 'INPAGE_CLOSE', token: ownRp.token });
     ok('Seite sieht den Tresor als Passkey-Gerät', await until(() => pk.evaluate(() => window.__onvPasskeyPatched === true && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())));
     await pk.evaluate(() => {
         window.__pk = navigator.credentials.get({ publicKey: { challenge: new Uint8Array([1, 2, 3, 4]), rpId: '127.0.0.1' } }).then(c => ({
@@ -314,7 +370,7 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     ok('Passkey-Dialog zeigt den Passkey der Seite', !!pkFrame && /Lokaler Dienst/.test(await rootText(pkFrame) || '') && await pkFrame.evaluate(() => !!document.querySelector('[role="dialog"][aria-modal="true"]')));
     const pkSeen = await pk.evaluate(`(${SHELLS})()`);
     ok('Seite sieht vom Passkey-Dialog nur die Hülle', pkSeen.length === 1 && pkSeen[0].root === null && pkSeen[0].text === '', pkSeen);
-    if (pkFrame) { await sleep(ARM_MS); await pkFrame.locator('.it').first().click(); }
+    if (pkFrame) { await sleep(ARM_MS); await calmClick(pkFrame.locator('.it').first()); }
     const got = await pk.evaluate(() => Promise.race([window.__pk, new Promise(r => setTimeout(() => r({ err: 'keine Antwort' }), 5000))]));
     const gotData = got && got.data ? JSON.parse(got.data) : {};
     const signed = calls.find(c => c.p === '/passkeys/7/assert');
@@ -366,7 +422,7 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     await banner.fill('#sv-title', 'Fremdportal');
     await banner.fill('#sv-user', 'neu2@firma.de');
     await sleep(ARM_MS);   // auch der Hinweis nimmt Klicks erst kurz nach dem Erscheinen an
-    await banner.locator('.ok').click();
+    await calmClick(banner.locator('.ok'));
     const saved = await until(() => calls.find(c => c.m === 'POST' && c.p === '/entries'));
     const savedForm = saved ? new URLSearchParams(saved.body) : null;
     ok('Speichern nach beendetem Hintergrunddienst legt den Eintrag mit den angepassten Angaben an', !!savedForm && savedForm.get('title') === 'Fremdportal' && savedForm.get('username') === 'neu2@firma.de' && savedForm.get('password') === 'geheim-123' && savedForm.get('url') === site('fremd.test'), saved);
@@ -614,6 +670,147 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     ok('Zugangstoken ist an die Adresse gebunden, für die er gilt', st11.ok === true && !!pair.accessToken && pair.accessFor === api, { st11, pair: { has: !!pair.accessToken, accessFor: pair.accessFor } });
     await ext.reload();
     await ext.waitForSelector('#instanceList .device-row');
+
+    // ── 11b. Aus der Sicherheitsprüfung ──
+    await ext.bringToFront();
+    for (const i of (await send({ type: 'INSTANCES' })).list) await send({ type: 'INSTANCE_REMOVE', id: i.id });
+    const sa = await send({ type: 'INSTANCE_LOGIN', serverUrl: api, tokens: tokens('S1') });
+    await send({ type: 'CHECK_STATUS' });
+    await send({ type: 'DO_UNLOCK', pin: '1234' });
+    const localGet = keys => ext.evaluate(k => chrome.storage.local.get(k), keys);
+    const lockCalls = () => calls.filter(c => c.p === '/lock').length;
+    const revoked = () => calls.filter(c => c.p === '/oauth/revoke').map(c => new URLSearchParams(c.body).get('token'));
+    // Adressen, an die keine Anmeldung gehen darf
+    const badUrls = [];
+    for (const u of ['https://nutzer:pw@server.test', 'http://boese.test', 'https://server.test/?x=1', 'javascript:alert(1)']) {
+        badUrls.push((await send({ type: 'INSTANCE_SET_URL', serverUrl: u })).ok, (await send({ type: 'INSTANCE_LOGIN', serverUrl: u, tokens: tokens('X') })).ok);
+    }
+    ok('Hintergrunddienst lehnt unzulässige Serveradressen ab', badUrls.every(x => x === false) && (await send({ type: 'INSTANCES' })).list.length === 1, badUrls);
+    // Erneute Anmeldung bei derselben Adresse widerruft die alte
+    await send({ type: 'INSTANCE_LOGIN', serverUrl: api, tokens: tokens('S2') });
+    ok('Neue Anmeldung bei derselben Adresse widerruft die alte', await until(() => revoked().includes('refS1')), revoked());
+    // Ein Serverfehler beim Erneuern meldet nicht ab
+    await ext.evaluate(() => chrome.storage.session.remove(['accessToken', 'accessExpiresAt', 'accessFor']));
+    fail.token = true;
+    const stFail = await send({ type: 'CHECK_STATUS' });
+    const keptTok = await localGet(['apiRefreshToken']);
+    fail.token = false;
+    ok('Serverfehler beim Erneuern lässt die Anmeldung stehen', keptTok.apiRefreshToken === 'refS2' && stFail.ok !== true, { stFail, keptTok });
+    ok('Danach klappt das Erneuern wieder', (await send({ type: 'CHECK_STATUS' })).ok === true && (await localGet(['apiRefreshToken'])).apiRefreshToken === 'ref2');
+    // Sperren, wenn der Server nicht erreichbar ist: Vermerk bleibt, die Sperre wird nachgeholt
+    await send({ type: 'DO_UNLOCK', pin: '1234' });
+    fail.lock = true;
+    const lockTry = await send({ type: 'LOCK_NOW' });
+    const pendMark = await localGet(['lockPending']);
+    ok('Sperren ohne erreichbaren Server: hier gesperrt, Vermerk für später', lockTry.server === false && pendMark.lockPending === api && (await send({ type: 'GET_LOCK' })).unlocked === false, { lockTry, pendMark });
+    fail.lock = false;
+    const locks1 = lockCalls();
+    await send({ type: 'CHECK_STATUS' });
+    ok('Die Sperre wird nachgeholt', await until(async () => lockCalls() > locks1 && !(await localGet(['lockPending'])).lockPending));
+    // Neustart des Browsers: Die Erweiterung weiß nichts mehr von der Entsperrung, der Server schon
+    await send({ type: 'DO_UNLOCK', pin: '1234' });
+    await ext.evaluate(() => chrome.storage.session.remove(['unlock', 'lockSynced']));
+    const locks2 = lockCalls();
+    await stopWorker(b, ext);
+    await send({ type: 'GET_LOCK' });
+    ok('Nach einem Neustart wird beim Server gesperrt', await until(() => lockCalls() > locks2));
+    // Adresse der aktiven Instanz ersetzen: alte Anmeldung widerrufen, Einstellungen je Eintrag verworfen
+    await send({ type: 'DO_UNLOCK', pin: '1234' });
+    await send({ type: 'SET_MATCH_MODE', id: 1, mode: 'host' });
+    const tokNow = (await localGet(['apiRefreshToken'])).apiRefreshToken;
+    const locks3 = lockCalls();
+    const repl = await send({ type: 'INSTANCE_SET_URL', serverUrl: apiB, replace: true });
+    const afterRep = await localGet(['matchModes', 'serverUrl', 'apiRefreshToken']);
+    ok('Adresse ersetzt: alte Instanz gesperrt, Anmeldung widerrufen, Abgleich je Eintrag verworfen', repl.ok === true && afterRep.serverUrl === apiB && !afterRep.apiRefreshToken && !(afterRep.matchModes || {})[sa.id]
+        && lockCalls() > locks3 && await until(() => revoked().includes(tokNow)), { repl, afterRep, tokNow, rev: revoked() });
+    await send({ type: 'INSTANCE_SET_URL', serverUrl: api, replace: true });
+    await send({ type: 'INSTANCE_LOGIN', serverUrl: api, tokens: tokens('S3') });
+    await send({ type: 'CHECK_STATUS' });
+    await send({ type: 'DO_UNLOCK', pin: '1234' });
+
+    // 2FA-Code nur nach einem Ausfüllen, das der Nutzer in diesem Tab gewählt hat
+    const p2 = watch(await ctx.newPage());
+    await p2.goto(site('portal.test') + '/login');
+    await p2.bringToFront();
+    const w2 = await contentWorld(ctx, p2);
+    ok('2FA-Code ohne vorheriges Ausfüllen in diesem Tab: verweigert', (await ask(w2, { type: 'TOTP_AFTER_FILL', id: 2, fill: true })).ok === false && (await ask(w2, { type: 'TOTP_AFTER_FILL', id: 2, fill: false })).ok === false);
+    // Die Seite erreicht den Rahmen nicht: Er steht in keiner ihrer Fensterlisten, sie kann
+    // ihm also weder den Fokus geben noch Nachrichten schicken.
+    await p2.click('#user');
+    const sf = await until(() => vaultFrame(p2, 'list'));
+    await sleep(ARM_MS);
+    const reach = await p2.evaluate(() => { for (let i = 0; i < window.length; i++) window[i].focus(); return window.length; });
+    await p2.keyboard.down('Enter'); await sleep(70); await p2.keyboard.up('Enter');
+    await sleep(400);
+    ok('Seite erreicht den Rahmen der Liste nicht und kann ihm den Fokus nicht geben', !!sf && reach === 0 && !(await sf.evaluate(() => document.hasFocus()).catch(() => false)), { reach });
+    await p2.close();
+
+    // Mehrstufige Anmeldung: Das vorgemerkte Passwort folgt nicht auf eine fremde Adresse
+    const ms = watch(await ctx.newPage());
+    await ms.goto(site('portal.test') + '/nurname');
+    await ms.bringToFront();
+    await sleep(400);
+    // Erster Schritt: nur der Benutzername; das Passwort wird für den zweiten vorgemerkt.
+    const firstStep = async () => {
+        await ms.click('#user');
+        const f = await until(() => vaultFrame(ms, 'list'));
+        await sleep(ARM_MS);
+        await calmClick(f.locator('.vi', { hasText: 'Testportal Benutzer' }).first());
+        return until(async () => (await ms.inputValue('#user')) === 'max@firma.de');
+    };
+    const stepOne = await firstStep();
+    await ms.goto(site('fremd.test') + '/login');
+    await sleep(1200);
+    ok('Vorgemerktes Passwort geht nicht an eine fremde Adresse', !!stepOne && (await ms.inputValue('#pw')) === '', { stepOne });
+    await ms.goto(site('portal.test') + '/nurname');
+    await sleep(400);
+    await firstStep();
+    await ms.goto(site('portal.test') + '/login');
+    ok('Vorgemerktes Passwort folgt auf der eigenen Adresse', await until(async () => (await ms.inputValue('#pw')) === 'pw-2'));
+    await ms.close();
+
+    // Speichern-Angebot: nur nach echtem Absenden, und nur wenn der Hinweis sicher zu sehen ist
+    const cap = watch(await ctx.newPage());
+    await cap.goto(site('neu.test') + '/login');
+    await cap.bringToFront();
+    await cap.fill('#user', 'kunde@firma.de');
+    await cap.fill('#pw', 'geheim-9');
+    await cap.evaluate(() => { const pw = document.getElementById('pw'); pw.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); pw.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    await sleep(1800);
+    ok('Nachgemachtes Absenden löst kein Speichern-Angebot aus', !(await vaultFrame(cap, 'save')));
+    await cap.press('#pw', 'Enter');
+    const bn = await until(() => vaultFrame(cap, 'save'), 8000, 300);
+    await cap.evaluate(() => { const oS = document.createElement('div'); oS.id = 'falle'; oS.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#fff;opacity:.02;pointer-events:none'; document.documentElement.appendChild(oS); });
+    await sleep(ARM_MS);
+    const entryPosts = () => calls.filter(c => c.m === 'POST' && c.p === '/entries').length;
+    const postsBefore = entryPosts();
+    if (bn) await calmClick(bn.locator('.ok'));
+    await sleep(500);
+    ok('Überdeckter Speichern-Hinweis speichert nichts', !!bn && entryPosts() === postsBefore && /Nicht sicher sichtbar/.test(await rootText(bn) || ''), bn ? await rootText(bn) : null);
+    await cap.evaluate(() => document.getElementById('falle').remove());
+    await sleep(ARM_MS);
+    if (bn) await calmClick(bn.locator('.ok'));
+    ok('Unverdeckt speichert ein Klick', await until(() => entryPosts() > postsBefore));
+    await cap.close();
+
+    // Das getippte Passwort geht nur für Einträge an den Server, die hier schon benutzt wurden
+    const updS = watch(await ctx.newPage());
+    await updS.goto(site('portal.test') + '/login');
+    await updS.bringToFront();
+    const wasCompared = id => calls.some(c => c.p === `/entries/${id}/password/check`);
+    await updS.fill('#user', 'admin@firma.de');
+    await updS.fill('#pw', 'ganz-neu-1');
+    await updS.press('#pw', 'Enter');
+    await sleep(2500);
+    ok('Getipptes Passwort geht für einen nie benutzten Eintrag nicht an den Server', !wasCompared(1) && !(await vaultFrame(updS, 'save')));
+    await updS.fill('#user', 'max@firma.de');
+    await updS.fill('#pw', 'ganz-neu-2');
+    await updS.press('#pw', 'Enter');
+    const ub = await until(() => vaultFrame(updS, 'save'), 8000, 300);
+    ok('Für einen hier benutzten Eintrag wird verglichen und das Aktualisieren angeboten', wasCompared(2) && !!ub && /aktualisieren/i.test(await rootText(ub) || ''), ub ? await rootText(ub) : null);
+    await updS.close();
+    await ext.bringToFront();
+    await send({ type: 'LOCK_NOW' });
 
     // ── 12. Sprache ──
     await ext.selectOption('#lang', 'en');

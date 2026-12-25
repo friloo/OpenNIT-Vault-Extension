@@ -15,6 +15,18 @@ export function qa(sel, root) { return [...(root || document).querySelectorAll(s
 
 export function esc(s)     { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 export function escAttr(s) { return esc(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+/**
+ * Setzt ein Bild als Symbol – über das DOM, nicht über Markup, und nur ein eingebettetes
+ * Bild. Was der Server liefert, kann so nie zu anderem Inhalt im Popup werden.
+ * @param {Element} el @param {string} dataUrl
+ */
+export function setIcon(el, dataUrl) {
+    if (!/^data:image\/(png|x-icon|vnd\.microsoft\.icon|gif|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(String(dataUrl || ''))) return;
+    const img = document.createElement('img');
+    img.alt = '';
+    img.src = dataUrl;
+    el.replaceChildren(img);
+}
 export function hostOf(u) {
     try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; }
 }

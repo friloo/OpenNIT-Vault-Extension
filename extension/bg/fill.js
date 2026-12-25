@@ -9,7 +9,7 @@
  */
 import { on } from './store.js';
 import { isUnlocked } from './lock.js';
-import { entryById, entryMatches, fetchEntries, fetchPassword, getMatchMode, insecureFor, matching } from './entries.js';
+import { entryById, entryMatches, entryMatchesSender, fetchEntries, fetchPassword, getMatchMode, insecureFor, matching } from './entries.js';
 import { armTotp } from './totp.js';
 import * as VaultUrl from '../lib/urlmatch.js';
 
@@ -25,16 +25,19 @@ export function setPendingFill(tabId, frameId, url, data) {
     if (tabId == null) return;
     pendingFills.set(tabId + ':' + (frameId || 0), Object.assign({ ts: Date.now(), host: VaultUrl.host(url || '') }, data));
 }
-// Ein Auftrag gehört dem Rahmen, für den er hinterlegt wurde. Ein eingebetteter
-// Rahmen bekommt ihn nur, solange er auf demselben Host geblieben ist.
-export function takePendingFill(sender) {
+// Ein Auftrag gehört dem Rahmen, für den er hinterlegt wurde, und nur solange dieser
+// auf demselben Host geblieben ist. Die Hauptseite bekommt ihn außerdem auf einem
+// anderen Host, wenn der Eintrag auch zu dessen Adresse gehört (zweiter Schritt bei
+// einem Anmeldedienst). Führt der Tab woandershin, verfällt das Passwort.
+export async function takePendingFill(sender) {
     if (!sender || !sender.tab || sender.tab.id == null) return null;
     const key = sender.tab.id + ':' + (sender.frameId || 0);
     const p = pendingFills.get(key);
     if (!p) return null;
     pendingFills.delete(key);
     if (Date.now() - p.ts > PENDING_FILL_TTL) return null;
-    if (sender.frameId && VaultUrl.host(sender.url || '') !== p.host) return null;
+    const sameHost = !!p.host && VaultUrl.host(sender.url || '') === p.host;
+    if (!sameHost && (sender.frameId || !(await entryMatchesSender(p.id, sender, { ignoreNever: true })))) return null;
     return { id: p.id, pw: p.pw, user: p.user };
 }
 export function dropPendingFills(tabId) {

@@ -2,6 +2,7 @@
  * OpenNIT Vault – Popup: Ersteinrichtung (noch nicht verbunden oder Anmeldung abgelaufen).
  */
 import { t } from '../lib/i18n.js';
+import { S } from './state.js';
 import { $, setStatus, showView } from './ui.js';
 
 export function showSetup() {
@@ -38,6 +39,7 @@ export function startSetupLogin() {
     $('btnSetupLogin').disabled = true;
     // Eine Anmeldung gilt für genau einen Server: Eine andere Adresse ist eine eigene
     // Instanz, die Zugangsschlüssel der bisherigen gehen nie an den neuen Server.
+    S.switching = true;
     chrome.runtime.sendMessage({ type: 'INSTANCE_SET_URL', serverUrl: url, replace: true }, r => {
         void chrome.runtime.lastError;
         if (!r || !r.ok) { $('btnSetupLogin').disabled = false; $('setupMsg').textContent = (r && r.error) || t('Speichern fehlgeschlagen.'); return; }

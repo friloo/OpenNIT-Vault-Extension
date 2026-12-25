@@ -32,13 +32,26 @@ async function armedTotpFor(tabId, forOtherHost) {
     if (!a || (forOtherHost && a.ownOnly)) return null;
     return a.id;
 }
-// Darf diese Seite den 2FA-Code des Eintrags bekommen? Ja, wenn der Eintrag zu ihrer
-// Adresse gehört. Die Hauptseite außerdem, wenn er für ihren Tab vorgemerkt ist – der
-// zweite Schritt liegt oft auf einem anderen Host als der erste.
-export async function totpAllowed(entryId, sender) {
-    if (await entryMatchesSender(entryId, sender)) return true;
-    if (sender.frameId) return false;
-    return (await armedTotpFor(sender.tab.id, true)) === String(entryId);
+/**
+ * Darf diese Seite etwas mit dem 2FA-Code des Eintrags anfangen?
+ *
+ * Voraussetzung ist immer, dass der Nutzer den Eintrag in diesem Tab gerade selbst
+ * ausgefüllt hat (Vormerkung). Ohne das gibt es nichts – auch nicht für eine Seite,
+ * zu deren Adresse der Eintrag gehört.
+ *   'match'  die Adresse der Seite gehört zum Eintrag: Der Code darf ins Feld.
+ *   'tab'    Hauptseite auf einem anderen Host (der zweite Schritt liegt oft woanders):
+ *            Der Code kommt nur in die Zwischenablage, nie an die Seite.
+ *   null     nichts.
+ * @return {Promise<'match'|'tab'|null>}
+ */
+export async function totpGrant(entryId, sender) {
+    if (!sender.tab) return null;
+    const id = String(entryId);
+    if ((await armedTotpFor(sender.tab.id, false)) !== id) return null;
+    // „Nie vorschlagen" betrifft nur die Vorschläge, nicht, was der Nutzer selbst ausgefüllt hat.
+    if (await entryMatchesSender(id, sender, { ignoreNever: true })) return 'match';
+    if (sender.frameId) return null;
+    return (await armedTotpFor(sender.tab.id, true)) === id ? 'tab' : null;
 }
 /** Code des für diesen Tab vorgemerkten Eintrags, wenn das Bereitlegen eingeschaltet ist. */
 export async function armedTotpCode(sender) {
@@ -46,7 +59,7 @@ export async function armedTotpCode(sender) {
     if (cfg.totpAutoCopy === false) return null;
     const id = await armedTotpFor(sender.tab && sender.tab.id, false);
     if (!id) return null;
-    if (!(await totpAllowed(id, sender))) return null;
+    if (!(await totpGrant(id, sender))) return null;
     return fetchTotp(id);
 }
 export async function dropArmedTotp(tabId) {

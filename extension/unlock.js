@@ -6,6 +6,9 @@
  */
 import { initI18n, t, translateDom } from './lib/i18n.js';
 
+// Diese Seite handelt beim Laden (Anmeldung, Entsperren). In einem Rahmen hat sie nichts verloren.
+if (window.top !== window) throw new Error('framed');
+
 /** @return {any} */
 function $(id) { return document.getElementById(id); }
 await initI18n();

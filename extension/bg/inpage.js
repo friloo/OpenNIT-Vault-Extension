@@ -50,10 +50,6 @@ function newToken() {
 function toOwner(v, msg) {
     return chrome.tabs.sendMessage(v.tabId, Object.assign({ type: 'INPAGE_EVENT', token: v.token }, msg), { frameId: v.frameId }).catch(() => null);
 }
-function toFrame(v, msg) {
-    if (!v.claim) return Promise.resolve(null);
-    return chrome.tabs.sendMessage(v.tabId, msg, { frameId: v.claim.frameId }).catch(() => null);
-}
 
 /**
  * @param {number} tabId
@@ -200,15 +196,19 @@ async function openPasskeyCreate(msg, sender) {
     const lock = await lockState();
     if (lock.required && !lock.unlocked) return lockedView(sender, 'create');
     const [own, list, targets] = await Promise.all([passkeysForRp(msg.rpId), fetchEntries(), getTargets()]);
+    let host = '';
+    try { host = new URL(url).hostname; } catch (e) { /* ignore */ }
     const exclude = Array.isArray(msg.exclude) ? msg.exclude : [];
     if (own.ok && exclude.some(c => (own.passkeys || []).some(k => k.credential_id === c))) {
-        return { result: { ok: false, name: 'InvalidStateError', error: t('Für diese Seite ist bereits ein Passkey aus dem Tresor registriert.') } };
+        // Dass es den Passkey schon gibt, erfährt die Seite erst, wenn der Nutzer das
+        // bestätigt hat. Sonst könnte sie still prüfen, wer vor ihr sitzt.
+        return { token: await openView(sender.tab.id, 0, url, 'passkey-create', { exists: true, host }, { exists: true }) };
     }
     const entries = (await matching(list.entries || [], url, { ignoreNever: true })).filter(e => e.can_write !== false);
     const rpName = String(msg.rpName || msg.rpId || '').slice(0, 200);
     const token = await openView(sender.tab.id, 0, url, 'passkey-create',
         {
-            rpName, suggested: String(msg.userDisplay || msg.userName || '').slice(0, 200),
+            host, rpName, suggested: String(msg.userDisplay || msg.userName || '').slice(0, 200),
             entries: entries.map(e => ({ id: e.id, title: e.title || '', username: e.username || '', team_name: e.team_name || '' })),
             targets: targets && targets.ok ? { personal: targets.personal, teams: targets.teams } : null,
         },
@@ -238,14 +238,6 @@ export async function openCapture(sender) {
     return { token };
 }
 
-/** INPAGE_KEY: Tastendruck im Feld der Seite, an dem die Liste hängt. */
-export async function keyFromPage(msg, sender) {
-    const v = await ownedView(msg.token, sender);
-    if (!v || v.kind !== 'list') return { ok: false };
-    if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(msg.key)) return { ok: false };
-    await toFrame(v, { type: 'INPAGE_KEY', key: msg.key });
-    return { ok: true };
-}
 /** INPAGE_CLOSE: Das Inhaltsskript hat den Rahmen entfernt. */
 export async function closeFromPage(msg, sender) {
     const v = await ownedView(msg.token, sender);
@@ -262,15 +254,28 @@ export async function hello(msg, sender) {
     if (v.claim && v.claim.frameId !== sender.frameId) return { ok: false };
     v.claim = { frameId: sender.frameId, documentId: sender.documentId || '' };
     await persist();
-    return { ok: true, kind: v.kind, lang: currentLang(), label: await getLabel(), view: v.render };
+    return { ok: true, kind: v.kind, lang: currentLang(), label: await getLabel(), view: v.render, zoom: await tabZoom(sender.tab.id) };
+}
+/**
+ * Maßstab des Tabs: Bildpunkte je CSS-Pixel im Hauptfenster. Der Rahmen vergleicht
+ * seinen eigenen Wert damit und erkennt so, ob die Seite ihn per CSS verkleinert hat.
+ * Den Wert nennt das Inhaltsskript des Hauptfensters; die Seite kann ihn dort nicht
+ * verstellen. Antwortet es nicht, bleibt der Zoom des Tabs als untere Grenze.
+ */
+async function tabZoom(tabId) {
+    const r = await chrome.tabs.sendMessage(tabId, { type: 'VAULT_SCALE' }, { frameId: 0 }).catch(() => null);
+    const dpr = r && Number(r.dpr);
+    if (dpr > 0) return dpr;
+    try { return Number(await chrome.tabs.getZoom(tabId)) || 0; } catch (e) { return 0; }
 }
 /** INPAGE_SIZE: Der Rahmen nennt seine Größe; das Inhaltsskript passt die Hülle an. */
 export async function sizeFromFrame(msg, sender) {
     const v = await viewOfFrame(sender);
     if (!v) return { ok: false };
     const n = x => Math.max(0, Math.min(2000, Math.round(Number(x) || 0)));
-    await toOwner(v, { ev: 'size', w: n(msg.w), h: n(msg.h) });
-    return { ok: true };
+    // keep: Der Rahmen fragt nur den Zoom neu ab.
+    if (!msg.keep) await toOwner(v, { ev: 'size', w: n(msg.w), h: n(msg.h) });
+    return { ok: true, zoom: await tabZoom(v.tabId) };
 }
 /** GET_FAVICON aus dem Rahmen: nur für Einträge seiner Ansicht. */
 export async function faviconForFrame(msg, sender) {
@@ -363,6 +368,11 @@ async function actModal(v, msg) {
         const a = await passkeyAssert({ rpId: v.priv.rpId, challenge: v.priv.challenge, id, pageUrl: v.url });
         return finish(v, assertResult(a));
     }
+    if (v.kind === 'passkey-create' && v.priv.exists) {
+        return msg.act === 'exists'
+            ? finish(v, { ok: false, name: 'InvalidStateError', error: t('Für diese Seite ist bereits ein Passkey aus dem Tresor registriert.') })
+            : { ok: false };
+    }
     if (v.kind === 'passkey-create' && msg.act === 'create') {
         const p = v.priv;
         const m = { rpId: p.rpId, rpName: p.rpName, challenge: p.challenge, userHandle: p.userHandle, userName: p.userName, userDisplay: p.userDisplay };
@@ -391,6 +401,11 @@ export async function actFromFrame(msg, sender) {
         if (SLOT[v.kind] === 'modal') return finish(v, CANCELLED());
         if (v.kind === 'save') return actSave(v, { decision: { action: 'dismiss' } });
         await closeView(v);
+        return { ok: true };
+    }
+    if (v.kind === 'list' && msg.act === 'blur') {
+        // Der Nutzer tippt weiter: Der Fokus gehört zurück ins Feld der Seite.
+        await toOwner(v, { ev: 'refocus' });
         return { ok: true };
     }
     if (v.kind === 'list') return actList(v, msg);

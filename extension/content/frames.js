@@ -9,6 +9,11 @@
  * Lage und Größe und nimmt Ereignisse des Hintergrunddienstes entgegen. Die Hülle
  * liegt in einem geschlossenen Shadow-DOM, damit die Seite den Rahmen weder findet
  * noch umgestaltet.
+ *
+ * Die Hülle selbst ist ein Element der Seite. Verändert ein Skript der Seite sie –
+ * anderes Aussehen, andere Stelle im Dokument –, verschwindet der Rahmen: Was die
+ * Seite umgestaltet hat, soll niemand mehr anklicken. Unabhängig davon prüft der
+ * Rahmen selbst, ob er unverdeckt und in normaler Größe zu sehen ist.
  */
 var VaultFrames = (function () {
     /** @type {Map<string, any>} */
@@ -20,8 +25,22 @@ var VaultFrames = (function () {
     const dark = () => !!(typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches);
     const shadow = () => (dark() ? '0 1px 2px rgba(0,0,0,.5),0 10px 28px rgba(0,0,0,.55)' : '0 1px 2px rgba(17,24,39,.10),0 8px 24px rgba(17,24,39,.14)');
 
+    // Die Wurzel des Dokuments über den Getter des Browsers: `document.documentElement`
+    // ließe sich durch ein Element mit diesem Namen überdecken.
+    const rootGetter = Object.getOwnPropertyDescriptor(Document.prototype, 'documentElement').get;
+    const rootEl = () => rootGetter.call(document);
+    /** @type {WeakMap<Element, string>} was die Erweiterung zuletzt selbst gesetzt hat */
+    const ownStyle = new WeakMap();
+
     function set(host, props) {
         Object.keys(props).forEach(k => host.style.setProperty(k, props[k], 'important'));
+        ownStyle.set(host, host.getAttribute('style') || '');
+    }
+    /** Hat die Seite die Hülle angefasst? */
+    function tampered(host) {
+        if (host.parentNode !== rootEl()) return true;
+        if (host.getAttribute('style') !== ownStyle.get(host)) return true;
+        return host.attributes.length !== 1;
     }
     function send(msg) {
         try { chrome.runtime.sendMessage(msg, () => { void chrome.runtime.lastError; }); } catch (e) { /* Erweiterung neu geladen */ }
@@ -30,14 +49,17 @@ var VaultFrames = (function () {
     /**
      * @param {string} token  Marke des Hintergrunddienstes für diese Ansicht
      * @param {'list'|'save'|'modal'|'toast'} kind
-     * @param {{rect?: DOMRect, on?: (ev: string, msg: any) => void, onClose?: () => void}} [opts]
+     * @param {{rect?: DOMRect, on?: (ev: string, msg: any) => void, onClose?: (hadFocus: boolean) => void}} [opts]
      */
     function create(token, kind, opts) {
         opts = opts || {};
         closeKind(kind);
         const host = document.createElement('div');
         host.style.cssText = HOST_CSS;
+        ownStyle.set(host, host.getAttribute('style') || '');
         const root = host.attachShadow({ mode: 'closed' });
+        /** @type {MutationObserver|null} */
+        let watcher = null;
         const frame = document.createElement('iframe');
         frame.title = 'OpenNIT Vault';
         frame.style.cssText = 'display:block;width:100%;height:100%;border:0;margin:0;padding:0;background:transparent;'
@@ -52,17 +74,23 @@ var VaultFrames = (function () {
             remove() {
                 if (open.get(token) !== handle) return;
                 open.delete(token);
+                const hadFocus = document.activeElement === host;
+                if (watcher) watcher.disconnect();
                 host.remove();
                 send({ type: 'INPAGE_CLOSE', token });
-                if (opts.onClose) opts.onClose();
+                if (opts.onClose) opts.onClose(hadFocus);
             },
             // vom Hintergrunddienst geschlossen: nicht zurückmelden
             closed() {
                 if (open.get(token) !== handle) return;
                 open.delete(token);
+                const hadFocus = document.activeElement === host;
+                if (watcher) watcher.disconnect();
                 host.remove();
-                if (opts.onClose) opts.onClose();
+                if (opts.onClose) opts.onClose(hadFocus);
             },
+            /** Gibt dem Rahmen die Tastatur (Pfeiltasten in der Liste). */
+            focus() { try { frame.focus(); } catch (e) { /* ignore */ } },
             event(ev, msg) {
                 if (ev === 'size') { size(handle, msg); return; }
                 if (ev === 'close') { handle.closed(); return; }
@@ -83,8 +111,12 @@ var VaultFrames = (function () {
         // Anhang gilt für genau einen Rahmen in diesem Tab.
         frame.src = chrome.runtime.getURL('inpage.html') + '#' + encodeURIComponent(token);
         root.appendChild(frame);
-        (document.documentElement || document).appendChild(host);
+        rootEl().appendChild(host);
         open.set(token, handle);
+        // Fasst die Seite die Hülle an, verschwindet der Rahmen.
+        watcher = new MutationObserver(() => { if (tampered(host)) handle.remove(); });
+        watcher.observe(host, { attributes: true });
+        watcher.observe(rootEl(), { childList: true });
         // Ein Dialog übernimmt die Tastatur; Liste und Hinweis lassen den Fokus im Feld.
         if (kind === 'modal') setTimeout(() => { try { frame.focus(); } catch (e) { /* ignore */ } }, 50);
         return handle;
@@ -102,8 +134,13 @@ var VaultFrames = (function () {
         for (const h of Array.from(open.values())) if (h.kind === kind) h.remove();
     }
 
-    chrome.runtime.onMessage.addListener(msg => {
+    chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!msg) return;
+        // Maßstab des Hauptfensters, an dem ein Rahmen prüft, ob er verkleinert wurde.
+        if (msg.type === 'VAULT_SCALE') {
+            if (window.top === window) sendResponse({ dpr: window.devicePixelRatio });
+            return;
+        }
         if (msg.type === 'INPAGE_EVENT') {
             const h = open.get(String(msg.token || ''));
             if (h) h.event(msg.ev, msg);

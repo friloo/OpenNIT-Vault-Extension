@@ -58,8 +58,11 @@ async function refreshAccessToken(cfg) {
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body: body.toString(),
         });
-        const data = res.ok ? await res.json() : null;
-        return await settleRefresh(cfg, data);
+        if (res.ok) return await settleRefresh(cfg, await res.json());
+        // Nur eine klare Absage (ungültig, abgelaufen, doppelt verwendet) meldet ab. Ein
+        // Serverfehler oder eine Drosselung lässt die Anmeldung stehen.
+        if (res.status === 400 || res.status === 401) return await settleRefresh(cfg, null);
+        return null;
     } catch (e) { return null; }
 }
 

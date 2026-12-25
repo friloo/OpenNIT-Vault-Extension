@@ -35,7 +35,7 @@ Für eine Firefox-Fassung wäre nötig:
 | Hintergrunddienst | `background.service_worker` (Modul) | `background.scripts` (Ereignisseite); einen Service Worker gibt es für Erweiterungen dort nicht | Zweites Manifest beim Bauen. Der Code in `bg/` ist bereits so geschrieben, dass er nach einem Neustart aus dem Sitzungsspeicher weiterarbeitet. |
 | Zwischenablage | `chrome.offscreen` mit eigenem Dokument | `offscreen` fehlt; die Ereignisseite darf selbst in die Zwischenablage schreiben | `bg/clipboard.js` braucht einen zweiten Weg. |
 | Rahmen der Erweiterung | `use_dynamic_url`, `sender.documentId` | Die Adresse ist je Installation zufällig; `documentId` fehlt | `bg/inpage.js` muss die Zuordnung der Marke ohne `documentId` lösen. |
-| Sichtbarkeitsprüfung | `IntersectionObserver` mit `trackVisibility` | fehlt | Kein Umbau nötig: Die Liste verlangt dann immer zwei Klicks. |
+| Sichtbarkeitsprüfung | `IntersectionObserver` mit `trackVisibility` | fehlt | Ohne diese Prüfung nimmt die Liste auf der Webseite keine Klicks an; es bleibt das Ausfüllen über Popup und Tastenkürzel. Für Firefox braucht es einen anderen Nachweis der Sichtbarkeit. |
 | Anmeldung | Rücksprung an `https://<Kennung>.chromiumapp.org/` | Rücksprung an `https://<Kennung>.extensions.allizom.org/` | Der Betreiber muss diese Adresse am Server eintragen; ob OpenNIT sie annimmt, ist zu prüfen. |
 | Passkeys | `world: MAIN` im Manifest | ab Firefox 128 | zu prüfen |
 | Entsperren mit dem Gerät | WebAuthn in einer Seite der Erweiterung mit `chrome-extension://…` als Relying Party | andere Herkunft (`moz-extension://…`), Verhalten ungeklärt | Zu prüfen, auch am Server; der PIN bleibt in jedem Fall. |

@@ -46,7 +46,14 @@ eq('Keine Seite, kein Treffer', U.matches('https://firma.de', 'chrome://newtab/'
 
 // ── Unverschlüsselte Seite bei verschlüsseltem Eintrag ──
 eq('https-Eintrag auf http-Seite', U.schemeDowngrade('https://firma.de', 'http://firma.de/'), true);
-eq('Eintrag ohne Schema', U.schemeDowngrade('firma.de', 'http://firma.de/'), false);
+eq('Eintrag ohne Schema im Internet: https gilt als gemeint', U.schemeDowngrade('firma.de', 'http://firma.de/'), true);
+eq('Eintrag ohne Schema im eigenen Netz: keine Warnung', [U.schemeDowngrade('192.168.1.1', 'http://192.168.1.1/'), U.schemeDowngrade('nas', 'http://nas/'), U.schemeDowngrade('drucker.lan', 'http://drucker.lan/'), U.schemeDowngrade('fritz.box', 'http://fritz.box/')], [false, false, false, false]);
+eq('https-Eintrag im eigenen Netz warnt weiterhin', U.schemeDowngrade('https://nas.lan', 'http://nas.lan/'), true);
+// Kundenbereiche unter der Domain eines Anbieters gehören nicht zu dessen Eintrag
+eq('Unterdomain jenseits einer öffentlichen Endung passt nicht', [U.matches('linode.com', 'https://evil.members.linode.com/'), U.matches('windows.net', 'https://evil.blob.core.windows.net/'), U.matches('linode.com', 'https://login.linode.com/')], [false, false, true]);
+eq('Passkey: Relying Party jenseits einer öffentlichen Endung', [U.rpAllowed('linode.com', 'evil.members.linode.com'), U.rpAllowed('linode.com', 'login.linode.com')], [false, true]);
+eq('Passkey: IP-Adresse steht nur für sich', [U.rpAllowed('0.0.1', '10.0.0.1'), U.rpAllowed('10.0.0.1', '10.0.0.1')], [false, true]);
+eq('Punkt am Ende meint denselben Host', [U.host('https://firma.de./x'), U.matches('co.uk.', 'https://bank.co.uk./'), U.rpAllowed('firma.de.', 'app.firma.de')], ['firma.de', false, true]);
 eq('Eintrag nennt auch http', U.schemeDowngrade('https://firma.de\nhttp://firma.de', 'http://firma.de/'), false);
 eq('Eigener Rechner', U.schemeDowngrade('https://localhost', 'http://localhost:3000/'), false);
 eq('https bleibt https', U.schemeDowngrade('https://firma.de', 'https://firma.de/'), false);
