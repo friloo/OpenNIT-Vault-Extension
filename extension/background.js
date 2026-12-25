@@ -22,7 +22,7 @@ import { clearClipboard } from './bg/clipboard.js';
 import { dropPendingFills, fillFromShortcut } from './bg/fill.js';
 import { dropCapture } from './bg/captures.js';
 import { dropArmedTotp } from './bg/totp.js';
-import { EXPIRE_ALARM, RETRY_ALARM, onUnlockExpired, retryPendingLock, syncLockAtStart } from './bg/lock.js';
+import { EXPIRE_ALARM, RETRY_ALARM, onUnlockExpired, retryPendingLock, syncLockAtStart, lockIfSticky } from './bg/lock.js';
 import { closeViewsOfTab } from './bg/inpage.js';
 
 const ready = initI18n().catch(() => {});
@@ -37,6 +37,11 @@ chrome.tabs.onRemoved.addListener(tabId => {
     dropCapture(tabId).catch(() => {});
     dropArmedTotp(tabId).catch(() => {});
     closeViewsOfTab(tabId).catch(() => {});
+});
+
+chrome.windows.onRemoved.addListener(async () => {
+    const left = await chrome.windows.getAll({ windowTypes: ['normal'] }).catch(() => null);
+    if (left && !left.length) await lockIfSticky().catch(() => {});
 });
 
 if (chrome.commands && chrome.commands.onCommand) {

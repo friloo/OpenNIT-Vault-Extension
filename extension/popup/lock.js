@@ -14,6 +14,13 @@ export function showLockScreen(keepForm) {
     showView('lock');
     $('lockMsg').textContent = '';
     $('lockPin').value = '';
+    // Wohin die PIN geht, steht aus der gespeicherten Adresse da – nicht aus dem Namen,
+    // den der Server von sich nennt.
+    chrome.storage.local.get(['serverUrl'], c => {
+        let host = '';
+        try { host = new URL(String(c.serverUrl || '')).host; } catch (e) { /* nicht eingerichtet */ }
+        $('lockHost').textContent = host;
+    });
     $('lockDevice').style.display = (S.deviceKeys > 0 && S.serverApi >= 3) ? '' : 'none';
     setStatus('locked', t('Gesperrt'));
     setTimeout(() => $('lockPin').focus(), 50);
@@ -29,6 +36,7 @@ export function submitPin() {
         $('lockSubmit').disabled = false;
         $('lockSubmit').textContent = t('Entsperren');
         if (resp?.ok) {
+            $('lockPin').value = '';
             // Im eigenen Fenster war das Entsperren der einzige Zweck: Die Seite
             // zeigt danach von selbst ihre Vorschläge.
             if (standalone) { window.close(); return; }
@@ -48,9 +56,21 @@ export function submitPin() {
         }
     });
 }
+/**
+ * Der Tresor wurde gesperrt, während dieses Popup offen ist (Frist abgelaufen, anderswo
+ * gesperrt): Was geladen war, verschwindet. Nur ein angefangenes Formular bleibt stehen.
+ */
+export function lockedElsewhere() {
+    if (S.locking || S.view === 'lock' || S.view === 'setup') return;
+    S.allEntries = null; S.pageMatches = []; S.entryIndex = {}; S.healthMap = null; S.targets = null;
+    if (S.view === 'edit' && S.formDirty) { showLockScreen(true); return; }
+    location.reload();
+}
 export function lockNow() {
+    S.locking = true;
     chrome.runtime.sendMessage({ type: 'LOCK_NOW' }, r => {
         void chrome.runtime.lastError;
+        S.locking = false;
         showLockScreen();
         // Der Server führt die Entsperrung mit. War er nicht erreichbar, läuft sie dort noch.
         if (r && r.server === false) $('lockMsg').textContent = t('Hier gesperrt. Der Server war nicht erreichbar – die Sperre dort wird nachgeholt.');

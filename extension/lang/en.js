@@ -276,6 +276,7 @@ export default {
     'Ungültige Antwort.': 'Invalid response.',
     'Abgelehnt ({reason}).': 'Denied ({reason}).',
     'Sicherheitsprüfung fehlgeschlagen (state).': 'Security check failed (state).',
+    'Die Antwort kam von einem anderen Server ({host}). Die Anmeldung wurde abgebrochen.': 'The response came from a different server ({host}). Sign-in was cancelled.',
     'Kein Autorisierungscode erhalten.': 'No authorization code received.',
     'Token konnte nicht ausgestellt werden.': 'Token could not be issued.',
     'Anmeldung konnte nicht gespeichert werden.': 'Sign-in could not be saved.',

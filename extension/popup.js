@@ -22,7 +22,7 @@ import { S, standalone } from './popup/state.js';
 import { $, copySecret, openOptions, runToastAction, showToast } from './popup/ui.js';
 import { boot, linkVault, switchInstance } from './popup/boot.js';
 import { startSetupLogin } from './popup/setup.js';
-import { lockNow, submitPin } from './popup/lock.js';
+import { lockNow, lockedElsewhere, submitPin } from './popup/lock.js';
 import { onListKeydown, onSearch } from './popup/list.js';
 import { closeDetail, copyDetailPassword, deleteCurrentEntry, fillFromDetail, saveMatchMode, toggleDetailFavorite, toggleRevealPass } from './popup/detail.js';
 import { addEmptyField, closeNewPanel, generatePassword, loadEditFields, openEditPanel, openNewPanel, saveNewEntry, toggleRevealNewPw } from './popup/form.js';
@@ -35,6 +35,20 @@ chrome.storage.onChanged.addListener((changes, area) => {
     const c = changes.activeInstance || changes.serverUrl;
     if (c && c.oldValue !== undefined && c.newValue !== c.oldValue) location.reload();
 });
+
+// Ein Popup, das offen bleibt (vor allem als eigenes Fenster), darf eine Sperre nicht
+// überdauern: Verschwindet die Entsperrung oder läuft ihre Frist ab, wird alles verworfen.
+let expiryTimer = null;
+function watchUnlock(u) {
+    clearTimeout(expiryTimer);
+    if (u && u.until) expiryTimer = setTimeout(lockedElsewhere, Math.max(0, u.until - Date.now()) + 300);
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'session' || !changes.unlock) return;
+    watchUnlock(changes.unlock.newValue);
+    if (changes.unlock.oldValue && !changes.unlock.newValue) lockedElsewhere();
+});
+chrome.storage.session.get(['unlock']).then(c => watchUnlock(c.unlock)).catch(() => {});
 
 function init() {
     linkVault();

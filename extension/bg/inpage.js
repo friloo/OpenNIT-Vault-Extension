@@ -170,9 +170,15 @@ async function lockedView(sender, what) {
     return { token: await openView(sender.tab.id, 0, sender.url || '', 'passkey-locked', { what }) };
 }
 
+// Was eine Seite zu einem Passkey mitgibt, liegt bis zur Entscheidung im Sitzungsspeicher.
+// Übergroße Angaben gehen an den Browser, damit eine Seite den Speicher nicht füllen kann.
+const fits = (v, max) => v == null || (typeof v === 'string' && v.length <= max);
+const passkeyMsgFits = msg => fits(msg.challenge, 2048) && fits(msg.userHandle, 512) && fits(msg.userName, 512)
+    && fits(msg.userDisplay, 512) && fits(msg.rpName, 512) && fits(msg.rpId, 255);
+
 async function openPasskeyGet(msg, sender) {
     const url = sender.url || '';
-    if (sender.frameId || !rpAllowedFor(msg.rpId, url) || (await apiVersion()) < 2) return { fallback: true };
+    if (sender.frameId || !passkeyMsgFits(msg) || !rpAllowedFor(msg.rpId, url) || (await apiVersion()) < 2) return { fallback: true };
     const conditional = msg.mediation === 'conditional';
     const lock = await lockState();
     if (lock.required && !lock.unlocked) return conditional ? { fallback: true } : lockedView(sender, 'get');
@@ -192,7 +198,7 @@ async function openPasskeyGet(msg, sender) {
 
 async function openPasskeyCreate(msg, sender) {
     const url = sender.url || '';
-    if (sender.frameId || !rpAllowedFor(msg.rpId, url) || (await apiVersion()) < 2) return { fallback: true };
+    if (sender.frameId || !passkeyMsgFits(msg) || !rpAllowedFor(msg.rpId, url) || (await apiVersion()) < 2) return { fallback: true };
     const lock = await lockState();
     if (lock.required && !lock.unlocked) return lockedView(sender, 'create');
     const [own, list, targets] = await Promise.all([passkeysForRp(msg.rpId), fetchEntries(), getTargets()]);

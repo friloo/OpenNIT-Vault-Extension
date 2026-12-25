@@ -5,6 +5,42 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
 
 ## [Unreleased]
 
+### Sicherheit
+- **Kontextmenü prüft beim Klick:** Passwort, Benutzername oder 2FA-Code werden nur eingefügt, wenn der
+  Eintrag zur Adresse des Feldes passt und die Seite nicht unverschlüsselt ist. Sonst öffnet sich das Popup.
+  Bisher galt das Menü der Seite, die beim Aufbau im Vordergrund war, auch für einen fremden Rahmen darin.
+- **Sperre wird für jede Instanz nachgeholt:** War der Server beim Sperren nicht erreichbar und ist
+  inzwischen eine andere Instanz aktiv, sperrt die Erweiterung trotzdem nach. Das gilt auch, wenn beim
+  Entsperren die Antwort verloren ging.
+- **„Bis der Browser geschlossen wird" endet mit dem letzten Fenster,** auch wenn der Browser im
+  Hintergrund weiterläuft (macOS, Apps im Hintergrund).
+- **Offenes Popup nach einer Sperre:** Ein Popup, das beim Sperren oder beim Ablauf der Frist noch offen
+  ist, verwirft alles Geladene und zeigt die Sperrseite. Die Sperrseite nennt den Server, an den die PIN geht.
+- **Anmeldung bei mehreren Instanzen:** Nennt die Antwort ihren Aussteller, muss es der Server sein, bei
+  dem die Anmeldung begann. Wirksam wird das mit einem OpenNIT, das den Aussteller mitschickt.
+- **„Passwort aktualisieren?" nur für die Domain, auf der du den Eintrag benutzt hast.** Hängt jemand
+  später eine andere Adresse an einen geteilten Eintrag, wird dein dort getipptes Passwort nicht verglichen
+  und nicht zum Speichern angeboten. Bestehende Vermerke gelten nicht weiter; nach dem nächsten Benutzen
+  eines Eintrags ist alles wie zuvor.
+- **Ausfüllen aus dem Popup** geht nur in den Tab, dessen Treffer das Popup zeigt, und nur in die Seite, die
+  dabei geprüft wurde.
+- **Passkeys:** Ohne Passkeys im Tresor fragt die Erweiterung den Server nicht mehr, wenn eine Seite nach
+  einem Passkey fragt.
+- **Veröffentlichung:** Das Paket entsteht in einem eigenen Schritt aus dem unveränderten Stand des Tags,
+  bevor Abhängigkeiten installiert werden. Nur der letzte Schritt darf veröffentlichen. Die Notizen nennen
+  die Prüfsumme des Pakets.
+- **Liste der öffentlichen Endungen auf dem Stand vom 25.12.2026.** Die bisherige stammte von Ende 2024;
+  Anbieter-Domains, die seither dazukamen, galten als eine gemeinsame Domain.
+- Kleinere Härtungen: Rechtschreibprüfung in den Feldern der Erweiterung aus, engere Regeln für
+  Stylesheets und Schriften, Obergrenzen für Angaben, die eine Seite mitschickt.
+
+### Geändert
+- **„Neuer Eintrag" übernimmt die Adresse ohne Abfrage und Anker.** Was hinter `?` und `#` steht, kann ein
+  Sitzungs- oder Rücksetzschlüssel sein.
+- **Mindestversion des Browsers: 130.** Ältere Versionen setzen einzelne Schutzmechanismen nicht
+  zuverlässig um.
+- Datenschutzerklärung und Store-Angaben nennen jetzt genau, was an die eigene Instanz geht.
+
 ## [2.10.0] - 2026-12-25
 
 ### Sicherheit

@@ -62,10 +62,12 @@ async function captureAllowed(host) {
     await session.set({ captureTimes: all });
     return ok;
 }
+// Länger ist kein Passwort; die Grenze hält den Sitzungsspeicher frei.
+const PW_MAX = 1024;
 export async function setPendingCapture(sender, data) {
     const from = captureSender(sender);
     if (!from || !data || !data.pw) return;
-    await putCapture(from.tabId, { ts: Date.now(), host: from.host, origin: from.origin, url: from.url, user: String(data.user || '').slice(0, 300), pw: String(data.pw) });
+    await putCapture(from.tabId, { ts: Date.now(), host: from.host, origin: from.origin, url: from.url, user: String(data.user || '').slice(0, 300), pw: String(data.pw).slice(0, PW_MAX) });
 }
 
 /**
@@ -101,7 +103,7 @@ export async function evaluateCapture(sender) {
         // Zum Vergleich geht das getippte Passwort an den Server. Das geschieht nur für
         // Einträge, deren Passwort in diesem Browser schon benutzt wurde (siehe markUsed).
         const sameUser = [];
-        for (const e of known) { if (await wasUsed(e.id)) sameUser.push(e); }
+        for (const e of known) { if (await wasUsed(e.id, c.host)) sameUser.push(e); }
         if (!sameUser.length || (await apiVersion()) < 2) return drop();
         for (const e of sameUser) {
             const chk = await apiCall(`/api/vault/extension/entries/${e.id}/password/check`, postOpts(formBody({ password: c.pw })));

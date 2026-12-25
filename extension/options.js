@@ -117,6 +117,14 @@ function ssoMsg(msg, ok) {
     if (ok) setTimeout(() => { el.innerHTML = ''; }, 3000);
 }
 
+const hostOfUrl = raw => { try { return new URL(raw).host; } catch { return String(raw).slice(0, 80); } };
+function sameServer(a, b) {
+    try {
+        const x = new URL(a), y = new URL(b);
+        return x.origin === y.origin && x.pathname.replace(/\/+$/, '') === y.pathname.replace(/\/+$/, '');
+    } catch { return false; }
+}
+
 async function loginWithSso() {
     const url = $('serverUrl').value.trim().replace(/\/$/, '');
     if (!url) { ssoMsg(t('Bitte zuerst die Server-URL eingeben.'), false); return; }
@@ -145,6 +153,11 @@ async function loginWithSso() {
         try { params = new URL(redirect).searchParams; } catch { ssoMsg(t('Ungültige Antwort.'), false); return; }
         if (params.get('error')) { ssoMsg(t('Abgelehnt ({reason}).', { reason: params.get('error') }), false); return; }
         if (params.get('state') !== state) { ssoMsg(t('Sicherheitsprüfung fehlgeschlagen (state).'), false); return; }
+        // Nennt die Antwort ihren Aussteller (RFC 9207), muss es der Server sein, bei dem die
+        // Anmeldung begann. Sonst könnte eine Instanz die Zustimmung auf eine andere umlenken
+        // und deren Autorisierungscode hier einsammeln.
+        const iss = params.get('iss');
+        if (iss && !sameServer(iss, url)) { ssoMsg(t('Die Antwort kam von einem anderen Server ({host}). Die Anmeldung wurde abgebrochen.', { host: hostOfUrl(iss) }), false); return; }
         const code = params.get('code');
         if (!code) { ssoMsg(t('Kein Autorisierungscode erhalten.'), false); return; }
         try {

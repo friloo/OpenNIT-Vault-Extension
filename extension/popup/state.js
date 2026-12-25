@@ -7,6 +7,8 @@
 export const S = {
     /** dieses Popup wechselt gerade selbst die Instanz */
     switching: false,
+    /** dieses Popup sperrt gerade selbst */
+    locking: false,
     /** @type {any[]|null} alle Einträge; null, solange nichts geladen ist */
     allEntries: null,
     /** @type {any[]} Einträge, die zur geöffneten Seite passen */

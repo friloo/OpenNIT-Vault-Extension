@@ -146,7 +146,7 @@ function isLocalHost(h) {
 export function isPrivateHost(h) {
     h = String(h || '').toLowerCase();
     if (!h || isLocalHost(h)) return true;
-    if (isIp(h)) return /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h) || /^\[(f[cd]|fe[89ab])/.test(h);
+    if (isIp(h)) return /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h) || /^\[(f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):/.test(h);
     if (!h.includes('.')) return true;
     return /(^|\.)(local|lan|internal|intranet|home|corp|localdomain|home\.arpa|fritz\.box|test|example|invalid)$/.test(h);
 }

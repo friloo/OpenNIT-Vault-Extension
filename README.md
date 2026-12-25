@@ -92,7 +92,7 @@ Ausführliche Anleitung: [`docs/INSTALL.md`](docs/INSTALL.md).
 |--------------------|--------------|
 | **Server-URL**     | Adresse deiner OpenNIT-Instanz, ohne abschließenden Slash (`https://…`). Über „Weitere Instanz hinzufügen" lassen sich mehrere einrichten. |
 | **Anmeldung**      | Ausschließlich per **SSO** („Mit OpenNIT anmelden"). |
-| **PIN-Sperre**     | Aus / 5 Min / 15 Min / 1 Std / bis der Browser geschlossen wird. Nutzt den **Tresor-PIN**. |
+| **PIN-Sperre**     | 5 Min / 15 Min / 1 Std / bis der Browser geschlossen wird. Nutzt den **Tresor-PIN**. |
 | **Zwischenablage** | Nach 30 s automatisch leeren (Standard: an). |
 | **2FA bereitlegen** | Frischen 2FA-Code beim nächsten 2FA-Feld in die Zwischenablage legen (Standard: an). |
 | **Sprache**        | Wie der Browser, Deutsch oder Englisch. |

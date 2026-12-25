@@ -4,7 +4,7 @@
  */
 import { local, on } from './store.js';
 import { isUnlocked } from './lock.js';
-import { fetchEntries, fetchPassword, fetchTotp, matching } from './entries.js';
+import { fetchEntries, fetchPassword, fetchTotp, matching, entryMatches, insecureFor } from './entries.js';
 import { copySecret, writeClipboard } from './clipboard.js';
 import { showToast } from './inpage.js';
 import { t } from '../lib/i18n.js';
@@ -131,6 +131,16 @@ async function onMenuClick(info, tab) {
     const r = await fetchEntries();
     const e = (r.entries || []).find(x => String(x.id) === m[1]);
     if (!e) return;
+    // Das Menü wurde für die Seite gebaut, die beim Aufbau im Vordergrund war. Beim Klick
+    // zählt, wohin eingefügt wird: die Adresse des Rahmens mit dem Feld, wie der Browser sie
+    // meldet. Passt der Eintrag dort nicht oder ist die Seite unverschlüsselt, öffnet sich
+    // das Popup – dort gibt es die Warnungen und die bewusste Entscheidung.
+    const target = String((info.frameId ? info.frameUrl : tab.url) || '');
+    if (!/^https?:/i.test(target) || !(await entryMatches(e, target, { ignoreNever: true })) || await insecureFor(e, target)) {
+        await rebuildContextMenu(tab.url);
+        await openVault();
+        return;
+    }
     let value = '';
     if (m[2] === 'user') value = e.username || '';
     else if (m[2] === 'pass') value = (await fetchPassword(e.id)) || '';
@@ -151,10 +161,12 @@ async function onMenuClick(info, tab) {
 export function initUi(ready) {
     chrome.tabs.onActivated.addListener(() => { ready.then(refreshFrontTab); });
     chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
-        if (info.status !== 'complete') return;
+        // Schon mit der neuen Adresse, nicht erst nach dem Laden: Eine Seite, die nie fertig
+        // lädt, bekäme sonst das Menü der Seite davor.
+        if (info.status !== 'complete' && !info.url) return;
         ready.then(() => {
-            if (tab.active) rebuildContextMenu(tab.url);
-            updateBadge(tab);
+            if (tab.active) refreshFrontTab();
+            if (info.status === 'complete') updateBadge(tab);
         });
     });
     chrome.windows.onFocusChanged.addListener(() => { ready.then(refreshFrontTab); });

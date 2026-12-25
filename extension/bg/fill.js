@@ -52,7 +52,7 @@ const probes = new Map(); // nonce -> { tabId, replies }
 export function probeReply(msg, sender) {
     const p = probes.get(String(msg.nonce || ''));
     if (!p || !sender.tab || sender.tab.id !== p.tabId) return;
-    p.replies.push({ frameId: sender.frameId || 0, url: sender.url || '', user: !!msg.user, pass: !!msg.pass });
+    p.replies.push({ frameId: sender.frameId || 0, documentId: sender.documentId || '', url: sender.url || '', user: !!msg.user, pass: !!msg.pass });
 }
 async function probeTab(tabId) {
     const a = new Uint8Array(8);
@@ -70,20 +70,31 @@ async function probeTab(tabId) {
         probes.delete(nonce);
     }
 }
-function sendFill(tabId, frameId, msg) {
-    return chrome.tabs.sendMessage(tabId, msg, { frameId }).catch(() => null);
+/**
+ * @param {number} tabId
+ * @param {{frameId: number, documentId?: string}} to  mit documentId geht die Nachricht nur an
+ *        genau das Dokument, das geprüft wurde – nicht an eines, das inzwischen im Rahmen geladen ist
+ */
+function sendFill(tabId, to, msg) {
+    return chrome.tabs.sendMessage(tabId, msg, to.documentId ? { documentId: to.documentId } : { frameId: to.frameId }).catch(() => null);
+}
+function sameOrigin(a, b) {
+    try { return new URL(a).origin === new URL(b).origin; } catch (e) { return false; }
 }
 
 /**
  * Füllt einen Eintrag in einem Tab aus.
  * @param {{id?: number, url?: string}} tab
  * @param {string|number} entryId
- * @param {{force?: boolean}} [opts]  force: der Nutzer hat eine Warnung ausdrücklich bestätigt
+ * @param {{force?: boolean, expectUrl?: string}} [opts]  force: der Nutzer hat eine Warnung ausdrücklich
+ *        bestätigt; expectUrl: die Adresse, für die er das getan hat
  * @return {Promise<'ok'|'mismatch'|'insecure'|'unavailable'|'notready'|'nopass'|'nofield'>}
  */
 export async function fillTab(tab, entryId, opts) {
     const url = (tab && tab.url) || '';
     if (!tab || tab.id == null || !/^https?:/i.test(url)) return 'unavailable';
+    // Die Bestätigung einer Warnung gilt für die Seite, die dabei zu sehen war.
+    if (opts && opts.force && opts.expectUrl && !sameOrigin(opts.expectUrl, url)) return 'mismatch';
     const e = await entryById(entryId);
     if (!e) return 'nopass';
     if (!(opts && opts.force)) {
@@ -95,6 +106,10 @@ export async function fillTab(tab, entryId, opts) {
     }
     const replies = await probeTab(tab.id);
     if (replies === null) return 'notready';
+    // Geprüft wurde die Adresse des Tabs. Hat das Hauptfenster inzwischen eine andere Seite
+    // geladen, bekommt sie nichts.
+    const top = replies.find(r => r.frameId === 0);
+    if (top && !sameOrigin(top.url, url)) return 'notready';
     const pw = await fetchPassword(e.id);
     if (pw === null) return 'nopass';
 
@@ -107,7 +122,7 @@ export async function fillTab(tab, entryId, opts) {
     if (e.has_totp) await armTotp(tab.id, e.id, false);
     let filled = false;
     for (const r of targets) {
-        const resp = await sendFill(tab.id, r.frameId, { type: 'VAULT_FILL', id: String(e.id), username: e.username || '', password: pw, has_totp: !!e.has_totp });
+        const resp = await sendFill(tab.id, r, { type: 'VAULT_FILL', id: String(e.id), username: e.username || '', password: pw, has_totp: !!e.has_totp });
         if (resp && resp.filled) filled = true;
         if (resp && resp.pending) setPendingFill(tab.id, r.frameId, r.url, { id: String(e.id), pw, user: e.username || '' });
     }
@@ -125,7 +140,7 @@ export async function fillAtField(view, entry) {
     const pw = await fetchPassword(entry.id);
     if (pw === null) return { ok: false };
     if (entry.has_totp) await armTotp(view.tabId, entry.id, !!view.frameId);
-    const resp = await sendFill(view.tabId, view.frameId, {
+    const resp = await sendFill(view.tabId, { frameId: view.frameId }, {
         type: 'VAULT_FILL', token: view.token, id: String(entry.id), username: entry.username || '', password: pw, has_totp: !!entry.has_totp,
     });
     if (resp && resp.pending) setPendingFill(view.tabId, view.frameId, view.url, { id: String(entry.id), pw, user: entry.username || '' });

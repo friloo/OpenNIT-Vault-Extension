@@ -49,6 +49,7 @@ eq('https-Eintrag auf http-Seite', U.schemeDowngrade('https://firma.de', 'http:/
 eq('Eintrag ohne Schema im Internet: https gilt als gemeint', U.schemeDowngrade('firma.de', 'http://firma.de/'), true);
 eq('Eintrag ohne Schema im eigenen Netz: keine Warnung', [U.schemeDowngrade('192.168.1.1', 'http://192.168.1.1/'), U.schemeDowngrade('nas', 'http://nas/'), U.schemeDowngrade('drucker.lan', 'http://drucker.lan/'), U.schemeDowngrade('fritz.box', 'http://fritz.box/')], [false, false, false, false]);
 eq('https-Eintrag im eigenen Netz warnt weiterhin', U.schemeDowngrade('https://nas.lan', 'http://nas.lan/'), true);
+eq('Private IPv6-Adressen: nur die echten Bereiche', ['[fe80::1]', '[fd12:3456::1]', '[fe8::1]', '[fc::1]', '[2001:db8::1]'].map(h => U.isPrivateHost(h)), [true, true, false, false, false]);
 // Kundenbereiche unter der Domain eines Anbieters gehören nicht zu dessen Eintrag
 eq('Unterdomain jenseits einer öffentlichen Endung passt nicht', [U.matches('linode.com', 'https://evil.members.linode.com/'), U.matches('windows.net', 'https://evil.blob.core.windows.net/'), U.matches('linode.com', 'https://login.linode.com/')], [false, false, true]);
 eq('Passkey: Relying Party jenseits einer öffentlichen Endung', [U.rpAllowed('linode.com', 'evil.members.linode.com'), U.rpAllowed('linode.com', 'login.linode.com')], [false, true]);

@@ -78,7 +78,7 @@
         "48": "icon48.png",
         "128": "icon128.png"
     },
-    "minimum_chrome_version": "111",
+    "minimum_chrome_version": "130",
     "commands": {
         "fill-login": {
             "suggested_key": {
@@ -90,7 +90,7 @@
     },
     "default_locale": "de",
     "content_security_policy": {
-        "extension_pages": "script-src 'self'; object-src 'none'; frame-src 'none'; img-src 'self' data:; form-action 'none'; base-uri 'none'"
+        "extension_pages": "script-src 'self'; object-src 'none'; frame-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'none'; base-uri 'none'"
     },
     "web_accessible_resources": [
         {

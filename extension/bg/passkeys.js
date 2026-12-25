@@ -3,7 +3,7 @@
  * hier wird geprüft, ob die anfragende Seite das darf.
  */
 import { apiVersion, formBody, postOpts, ERR } from './api.js';
-import { apiCall, dropEntryCache, entryMatches, entryById } from './entries.js';
+import { apiCall, dropEntryCache, entryMatches, entryById, fetchEntries } from './entries.js';
 import * as VaultUrl from '../lib/urlmatch.js';
 
 /**
@@ -45,6 +45,12 @@ function clientDataFor(type, challenge, pageUrl) {
 /** Passkeys des Tresors für eine Relying Party. */
 export async function passkeysForRp(rpId) {
     if ((await apiVersion()) < 2) return ERR.tooOld();
+    // Liegt im Tresor kein einziger Passkey, gibt es nichts zu fragen – und der Server erfährt
+    // nicht, welche Seite gerade nach einem Passkey fragt. Die Liste der Einträge nennt die Zahl.
+    const r = await fetchEntries();
+    if (r.entries && r.entries.every(e => e.passkey_count !== undefined) && !r.entries.some(e => Number(e.passkey_count) > 0)) {
+        return { ok: true, passkeys: [] };
+    }
     return apiCall('/api/vault/extension/passkeys?rp_id=' + encodeURIComponent(rpId || ''));
 }
 

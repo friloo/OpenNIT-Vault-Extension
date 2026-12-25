@@ -75,8 +75,16 @@ export const MESSAGES = {
     GET_MATCH_MODE: ext(async msg => ({ ok: true, mode: await getMatchMode(msg.id) })),
     SET_MATCH_MODE: ext(msg => setMatchMode(msg.id, msg.mode)),
     FILL_TAB: ext(async msg => {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        return { result: await fillTab(tab, msg.id, { force: !!msg.force }) };
+        // Das Popup nennt den Tab, dessen Treffer es zeigt. Ausgefüllt wird nur dort, und nur
+        // solange er im Vordergrund ist.
+        let tab = null;
+        if (Number.isInteger(msg.tabId)) {
+            tab = await chrome.tabs.get(msg.tabId).catch(() => null);
+            if (tab && !tab.active) tab = null;
+        } else {
+            [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        }
+        return { result: await fillTab(tab, msg.id, { force: !!msg.force, expectUrl: typeof msg.url === 'string' ? msg.url : '' }) };
     }),
     // Passt der Eintrag zur Seite im Vordergrund – und ist sie verschlüsselt?
     CHECK_FILL: ext(async msg => {

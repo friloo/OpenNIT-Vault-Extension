@@ -63,7 +63,7 @@ Einträge-Caches (5 Min).
 ## `offscreen`
 
 **Warum:** In Manifest V3 hat der Hintergrunddienst keinen DOM-Zugriff. Zum Beschreiben und Leeren der
-Zwischenablage wird ein kurzlebiges Offscreen-Dokument (Reason `CLIPBOARD`) genutzt – etwa wenn ein
+Zwischenablage wird ein Offscreen-Dokument (Reason `CLIPBOARD`) genutzt – etwa wenn ein
 2FA-Code oder ein Benutzername aus der Vorschlagsliste kopiert wird. Das Dokument nimmt nur Nachrichten des
 Hintergrunddienstes an, nicht aus Webseiten.
 
