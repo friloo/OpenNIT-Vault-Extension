@@ -122,7 +122,7 @@ Was die Tests abdecken, steht in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#t
 
 - Kein Remote-Code, keine Telemetrie, keine Drittanbieter-Server.
 - Datenfluss ausschließlich Browser ⇄ deine OpenNIT-Instanz.
-- Datenschutzerklärung: [`PRIVACY.md`](PRIVACY.md).
+- Datenschutzerklärung: <https://opennit.de/datenschutz-vault>.
 
 Sicherheitslücken bitte **nicht** über öffentliche Issues melden, sondern vertraulich an das OpenNIT-Team.
 

@@ -5,6 +5,10 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
 
 ## [Unreleased]
 
+### Geändert
+- **Datenschutzerklärung auf der Projektseite:** Die gültige Fassung steht jetzt auf Deutsch und Englisch unter
+  <https://opennit.de/datenschutz-vault>.
+
 ## [2.10.1] - 2026-12-25
 
 ### Sicherheit
