@@ -7,9 +7,21 @@ Diese Übersicht erklärt jede angeforderte Berechtigung (auch für die Chrome-W
 **Warum:** Ein Passwort-Manager muss Login-Felder auf **beliebigen** Websites erkennen und auf Wunsch
 ausfüllen können. Deshalb ist Zugriff auf alle URLs erforderlich.
 
-**Was NICHT passiert:** Es werden keine Seiteninhalte gelesen, gespeichert oder übertragen – ausschließlich
-Formularfelder (Benutzer/Passwort/OTP) werden erkannt und beim Ausfüllen beschrieben. Diese verlassen den
-Browser nicht. Es findet kein Tracking und keine Analyse statt.
+**Was dabei gelesen wird:** Anmeldefelder (Benutzer/Passwort/OTP), ihre Beschriftung und die zugehörigen
+Schaltflächen. Das geschieht im Browser; andere Seiteninhalte werden weder gespeichert noch übertragen. Es
+findet kein Tracking und keine Analyse statt.
+
+**Was den Browser verlässt:** Angaben von einer Webseite gehen nur an die eigene OpenNIT-Instanz, und nur in
+diesen Fällen:
+
+- Du speicherst eine Anmeldung oder aktualisierst ihr Passwort: Zugangsdaten und Adresse der Website.
+- Du meldest dich von Hand an, und für diese Seite gibt es einen Eintrag mit demselben Benutzernamen, den du
+  in diesem Browser schon benutzt hast: das eingegebene Passwort zum Vergleich. Die Instanz speichert es
+  dabei nicht.
+- Eine Seite fragt nach einem Passkey, und im Tresor liegen Passkeys: die Domain dieser Seite und die Angaben
+  der Anmeldung. Beim Anlegen eines Passkeys auch Name der Website und Benutzername.
+
+Alle Einzelheiten stehen in der [Datenschutzerklärung](https://opennit.de/datenschutz-vault).
 
 ## `content_scripts` (matches `<all_urls>`)
 
@@ -52,8 +64,8 @@ der Nutzer kann es unter `chrome://extensions/shortcuts` ändern oder entfernen.
 
 ## `storage`
 
-**Warum:** Lokale Speicherung von Server-Adressen, Zugangsschlüsseln (per SSO), Einstellungen und dem
-Abgleich je Eintrag; Entsperr-Status und andere kurzlebige Angaben in `storage.session`.
+**Warum:** Lokale Speicherung von Server-Adressen, Anmeldeschlüsseln (per SSO), Einstellungen und dem
+Abgleich je Eintrag; kurzlebiger Zugang, Entsperr-Status und andere kurzlebige Angaben in `storage.session`.
 
 ## `alarms`
 
