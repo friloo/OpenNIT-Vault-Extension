@@ -24,6 +24,7 @@ const DWELL_MS = 150;      // so lange muss der Zeiger schon im Rahmen gewesen s
 const KEY_ARM_MS = 600;    // frühestens dann zählt eine Taste in einem Dialog
 const CONFIRM_MIN = 350;   // frühestens so viel später zählt der zweite Klick
 const CONFIRM_MAX = 6000;
+const SETTLE_MS = 900;     // so lange darf die Bestätigung der Sichtbarkeit noch ausstehen
 
 /** @return {Promise<any>} */
 function send(msg) {
@@ -57,19 +58,34 @@ try {
         }, /** @type {any} */ ({ threshold: [0, 0.5, 0.99, 1], trackVisibility: true, delay: 100 }));
     }
 } catch { /* ohne diese Prüfung zählt kein Klick */ }
+/** @type {WeakMap<Element, number>} seit wann ein Element beobachtet wird */
+const watchedAt = new WeakMap();
 /** Nimmt ein anklickbares Element in die Prüfung auf. */
-function watch(el) { if (io) io.observe(el); }
+function watch(el) { watchedAt.set(el, performance.now()); if (io) io.observe(el); }
+// Nach dem Blättern in einer langen Liste braucht die Prüfung einen Moment.
+let scrolledAt = 0;
+document.addEventListener('scroll', () => { scrolledAt = performance.now(); }, true);
 
 // Die Seite kann den Rahmen per CSS verkleinern (zoom). Im Rahmen zeigt sich das am
 // Verhältnis von Bildpunkten zu CSS-Pixeln: Es muss dem des Hauptfensters entsprechen,
 // das der Hintergrunddienst nennt. Nach jeder Größenänderung gilt alles neu.
 let tabZoom = 0;
+let zoomDpr = 0;   // Maßstab des Rahmens, zu dem tabZoom abgefragt wurde
 function refreshZoom() {
     const b = document.body ? document.body.getBoundingClientRect() : { width: 0, height: 0 };
-    return send({ type: 'INPAGE_SIZE', keep: true, w: Math.ceil(b.width), h: Math.ceil(b.height) }).then(r => { tabZoom = (r && Number(r.zoom)) || 0; });
+    const dpr = window.devicePixelRatio;
+    return send({ type: 'INPAGE_SIZE', keep: true, w: Math.ceil(b.width), h: Math.ceil(b.height) }).then(r => { tabZoom = (r && Number(r.zoom)) || 0; zoomDpr = dpr; });
 }
 let resizedAt = 0;
-window.addEventListener('resize', () => { resizedAt = performance.now(); refreshZoom(); });
+// Die Höhe, die der Rahmen selbst gemeldet hat, ist keine Veränderung von außen: Die Hülle
+// folgt ihr nur. Breite und Maßstab ändert der Rahmen nie selbst.
+let ownH = 0, lastW = window.innerWidth, lastDpr = window.devicePixelRatio;
+window.addEventListener('resize', () => {
+    const own = window.innerWidth === lastW && window.devicePixelRatio === lastDpr && Math.abs(window.innerHeight - ownH) <= 1;
+    lastW = window.innerWidth; lastDpr = window.devicePixelRatio;
+    if (!own) resizedAt = performance.now();
+    refreshZoom();
+});
 const scaleOk = () => tabZoom > 0 && window.devicePixelRatio / tabZoom >= 0.9 && window.innerWidth >= 200 && window.innerHeight >= 40;
 
 // Zeiger schon eine Weile im Rahmen? Schiebt die Seite die Liste erst kurz vor dem
@@ -80,12 +96,26 @@ document.documentElement.addEventListener('mouseleave', ev => { if (ev.isTrusted
 const dwelled = () => !!enteredAt && performance.now() - enteredAt >= DWELL_MS;
 
 const old = () => performance.now() - bornAt >= ARM_MS;
-/** Vollständig, unverdeckt und in normaler Größe lange genug sichtbar. */
+/**
+ * Vollständig, unverdeckt und in normaler Größe lange genug sichtbar?
+ *
+ * 'wait' heißt: noch nicht bestätigt, aber auch nicht widerlegt. Die Prüfung des Browsers
+ * braucht nach dem Erscheinen, nach einer Größenänderung und nach dem Blättern einen
+ * Moment. Ein Klick in dieser Zeit ist kein Zeichen für eine verdeckte Liste.
+ * @return {'yes'|'wait'|'no'}
+ */
 function seen(el) {
-    const since = visibleSince.get(el);
     const now = performance.now();
-    if (!scaleOk()) { refreshZoom(); return false; }   // etwa nach einem Zoom des Browsers: neu abfragen
-    return since !== undefined && now - since >= ARM_MS && now - resizedAt >= ARM_MS;
+    if (!io) return 'no';
+    if (!scaleOk()) {
+        // Hat sich der Maßstab seit der letzten Abfrage geändert (Zoom des Browsers), gilt
+        // der bekannte Wert nicht mehr: neu abfragen. Sonst ist der Rahmen wirklich verkleinert.
+        if (zoomDpr !== window.devicePixelRatio) { refreshZoom(); return 'wait'; }
+        return 'no';
+    }
+    const since = visibleSince.get(el);
+    if (since === undefined) return now - Math.max(watchedAt.get(el) || 0, resizedAt, scrolledAt) < SETTLE_MS ? 'wait' : 'no';
+    return now - since >= ARM_MS && now - resizedAt >= ARM_MS ? 'yes' : 'wait';
 }
 
 const HIDDEN_TEXT = () => t('Nicht sicher sichtbar – bitte das Symbol der Erweiterung nutzen');
@@ -94,17 +124,19 @@ const HIDDEN_TEXT = () => t('Nicht sicher sichtbar – bitte das Symbol der Erwe
  * Führt `run` nach einem echten Klick oder Tastendruck auf `el` aus.
  *
  * Ohne bestätigte Sichtbarkeit geschieht nichts (`ask('hidden')` zeigt den Grund).
- * Ein einzelner Klick genügt, wenn der Zeiger schon im Rahmen war und das Element
- * keine ausdrückliche Bestätigung verlangt; sonst zählt erst der zweite Klick.
+ * Steht die Bestätigung nur noch aus – der Klick kam sehr schnell –, bittet das Element
+ * um einen zweiten Klick. Ein einzelner Klick genügt, wenn der Zeiger schon im Rahmen
+ * war und das Element keine ausdrückliche Bestätigung verlangt; sonst zählt erst der zweite.
  * @param {HTMLElement} el  muss mit watch() angemeldet sein
  * @param {{needConfirm?: boolean, key?: boolean, ask: (why: 'hidden'|'again'|'confirm') => void, run: (confirmed: boolean) => void}} o
  *        key: per Tastatur ausgelöst (der Zeiger spielt dann keine Rolle)
  */
 function guarded(el, o) {
-    if (!old()) return;
-    if (!seen(el)) { delete el.dataset.askedAt; o.ask('hidden'); return; }
+    const state = old() ? seen(el) : 'wait';
+    if (state === 'no') { delete el.dataset.askedAt; o.ask('hidden'); return; }
     const first = Number(el.dataset.askedAt || 0);
     const now = performance.now();
+    if (state === 'wait') { el.dataset.askedAt = String(now); o.ask(o.needConfirm ? 'confirm' : 'again'); return; }
     if (first && now - first >= CONFIRM_MIN && now - first <= CONFIRM_MAX) {
         delete el.dataset.askedAt;
         o.run(true);
@@ -119,7 +151,9 @@ function guarded(el, o) {
 function reportSize(el) {
     const tell = () => {
         const r = el.getBoundingClientRect();
-        send({ type: 'INPAGE_SIZE', w: Math.ceil(r.width), h: Math.ceil(r.height) }).then(a => { if (a && Number(a.zoom)) tabZoom = Number(a.zoom); });
+        ownH = Math.ceil(r.height);
+        const dpr = window.devicePixelRatio;
+        send({ type: 'INPAGE_SIZE', w: Math.ceil(r.width), h: Math.ceil(r.height) }).then(a => { if (a && Number(a.zoom)) { tabZoom = Number(a.zoom); zoomDpr = dpr; } });
     };
     tell();
     try { new ResizeObserver(tell).observe(el); } catch { /* ignore */ }
@@ -167,7 +201,10 @@ function renderList(v, label) {
             key,
             ask(why) {
                 const sub = el.querySelector('.s');
-                const msg = why === 'hidden' ? HIDDEN_TEXT()
+                // Wirklich verdeckt: Im Fenster der Erweiterung kann die Seite nichts überdecken.
+                // Es öffnet sich von selbst, statt den Nutzer dorthin zu schicken.
+                if (why === 'hidden') act('vault');
+                const msg = why === 'hidden' ? t('Nicht sicher sichtbar – das Fenster der Erweiterung öffnet sich')
                     : why === 'confirm' && o.confirmText ? (key ? o.confirmKeyText : o.confirmText)
                     : key ? t('Erneut Enter drücken zum Bestätigen') : t('Erneut klicken zum Bestätigen');
                 if (sub) { sub.textContent = msg; sub.className = 's warn'; sub.setAttribute('title', msg); }
@@ -542,7 +579,9 @@ function renderToast(v, label) {
         const code = String(v.totp.code || '');
         const remaining = Number(v.totp.remaining) > 0 ? Number(v.totp.remaining) : TOTP_PERIOD;
         n.className = 'n code';
-        n.innerHTML = '<div class="l">' + esc(t('2FA-Code kopiert')) + '</div><div class="c"></div>'
+        // Nur „kopiert" sagen, wenn der Code wirklich in der Zwischenablage liegt.
+        const title = v.totp.copied === false ? t('2FA-Code') : t('2FA-Code kopiert');
+        n.innerHTML = '<div class="l">' + esc(title) + '</div><div class="c"></div>'
             + '<div class="r"><div class="w"><div class="bar"></div></div><span class="secs"></span></div>';
         /** @type {HTMLElement} */ (n.querySelector('.c')).textContent = code.length === 6 ? code.slice(0, 3) + ' ' + code.slice(3) : code;
         const bar = /** @type {HTMLElement} */ (n.querySelector('.bar'));
@@ -559,11 +598,12 @@ function renderToast(v, label) {
         };
         tick();
         setInterval(tick, 1000);
-        say(t('2FA-Code kopiert'));
+        say(title);
     } else {
         const texts = {
             user_copied: t('Benutzername kopiert'),
             clip_copied: t('In die Zwischenablage kopiert'),
+            clip_failed: t('Kopieren nicht möglich'),
             saved: t('Eintrag gespeichert'),
             updated: t('Passwort aktualisiert'),
             gen_filled: t('Starkes Passwort eingesetzt – nach dem Absenden bietet {app} das Speichern an', { app: label || 'OpenNIT Vault' }),

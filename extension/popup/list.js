@@ -179,9 +179,14 @@ function entryHtml(e, fill) {
     `;
 }
 
+// Das Fenster kann sich auch durch einen Klick auf der Webseite öffnen (verdeckte Vorschlagsliste).
+// Der zweite Klick eines Doppelklicks dort darf hier nichts auslösen: In den ersten Augenblicken
+// nach dem Öffnen zählt kein Mausklick auf einen Eintrag. Die Tastatur ist nicht betroffen.
+const ARM_MS = 600;
 function attachHandlers(container) {
     qa('.entry', container).forEach(row => {
         row.addEventListener('click', ev => {
+            if (performance.now() < ARM_MS) return;
             if (ev.target.closest('.entry-more')) { openDetail(row.dataset.id); return; }
             activateRow(row);
         });

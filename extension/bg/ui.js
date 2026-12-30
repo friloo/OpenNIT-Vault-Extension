@@ -149,8 +149,8 @@ async function onMenuClick(info, tab) {
     const resp = await chrome.tabs.sendMessage(tab.id, { type: 'VAULT_INSERT', value }, { frameId: info.frameId || 0 }).catch(() => null);
     if (resp && resp.inserted) return;
     // Kein Feld im Fokus oder Seite ohne Inhaltsskript: in die Zwischenablage legen.
-    if (m[2] === 'user') await writeClipboard(value); else await copySecret(value);
-    if (resp) showToast(tab.id, { text: m[2] === 'user' ? 'user_copied' : 'clip_copied' });
+    const copied = m[2] === 'user' ? await writeClipboard(value) : await copySecret(value);
+    if (resp) showToast(tab.id, { text: !copied ? 'clip_failed' : m[2] === 'user' ? 'user_copied' : 'clip_copied' });
 }
 
 /**

@@ -107,8 +107,8 @@ on('locked', async () => {
 // ── Kurze Meldung unten rechts (immer in der Hauptseite) ────────────────────
 /**
  * @param {number} tabId
- * @param {{text?: string, totp?: {code: string, remaining: number}}} payload
- *        text: Kennung einer festen Meldung; totp: Code mit Restlaufzeit
+ * @param {{text?: string, totp?: {code: string, remaining: number, copied?: boolean}}} payload
+ *        text: Kennung einer festen Meldung; totp: Code mit Restlaufzeit, copied: liegt in der Zwischenablage
  */
 export async function showToast(tabId, payload) {
     const token = await openView(tabId, 0, '', 'toast', payload);
@@ -117,8 +117,8 @@ export async function showToast(tabId, payload) {
 }
 /** Code kopieren und anzeigen – ohne dass er den Prozess der Webseite erreicht. */
 export async function copyAndShowTotp(tabId, code) {
-    await copySecret(code.code);
-    await showToast(tabId, { totp: { code: code.code, remaining: code.remaining } });
+    const copied = await copySecret(code.code);
+    await showToast(tabId, { totp: { code: code.code, remaining: code.remaining, copied } });
 }
 
 // ── Bestellen (aus dem Inhaltsskript der Seite) ─────────────────────────────
@@ -333,6 +333,11 @@ async function actList(v, msg) {
             await showToast(v.tabId, { text: 'gen_filled' });
             return { ok: true };
         case 'unlock':
+            await openVault();
+            return { ok: true };
+        // Die Liste hält sich für verdeckt: Die Auswahl geht im Fenster der Erweiterung weiter.
+        case 'vault':
+            await closeView(v);
             await openVault();
             return { ok: true };
         case 'passkey': {

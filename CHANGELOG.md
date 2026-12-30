@@ -5,7 +5,39 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
 
 ## [Unreleased]
 
+## [2.10.2] - 2026-12-30
+
+### Behoben
+- **Falsche Meldung „Nicht sicher sichtbar" an der Vorschlagsliste.** Die Liste am Passwortfeld hat sich
+  auf manchen Seiten grundlos geweigert und auf das Symbol der Erweiterung verwiesen. Das hatte zwei
+  Ursachen, beide sind behoben:
+  - Seiten, die ihr ganzes Dokument mit einem Filter oder einer Transparenz belegen (Dunkelmodus der Seite
+    oder einer anderen Erweiterung), galten als „verdeckt". Die Liste liegt jetzt in der obersten Ebene des
+    Browsers, dort erreicht sie so etwas nicht mehr.
+  - Wer sehr schnell nach dem Erscheinen klickte, bekam dieselbe Warnung, obwohl nur die Bestätigung der
+    Sichtbarkeit noch ausstand. Jetzt bittet die Zeile um einen zweiten Klick.
+- **Feld am unteren Fensterrand.** Die Liste erscheint über dem Feld, wenn darunter kein Platz ist, und
+  bleibt seitlich im Fenster. Bisher ragte sie hinaus und ließ sich dann nicht anklicken.
+- **Anmeldung in einem Dialog der Seite.** Sperrt die Seite alles außerhalb eines Dialogs, war die Liste
+  nicht anklickbar. Sie erscheint jetzt im Dialog.
+
+- **2FA-Code kam nicht in der Zwischenablage an.** Nach dem Ausfüllen zeigte der Hinweis „2FA-Code
+  kopiert", die Zwischenablage blieb aber unverändert. Dasselbe galt für das Kopieren über das
+  Kontextmenü und für das automatische Leeren nach 30 Sekunden. Der Erweiterung fehlte dafür die
+  Berechtigung zum Schreiben der Zwischenablage. Das Kopieren im Fenster der Erweiterung war nicht
+  betroffen.
+- **Ehrlicher Hinweis.** Gelingt das Kopieren nicht, sagt der Hinweis das, statt „kopiert" zu melden.
+
 ### Geändert
+- **Neue Berechtigung „Daten ändern, die Sie kopieren und einfügen".** Nach dem Update hält Chrome die
+  Erweiterung an, bis du der Berechtigung zustimmst. Die Erweiterung schreibt nur in die Zwischenablage
+  und liest sie nie.
+- **Wirklich verdeckte Liste.** Legt eine Seite tatsächlich etwas über die Vorschlagsliste oder verkleinert
+  sie, öffnet ein Klick auf einen Vorschlag jetzt von selbst das Fenster der Erweiterung. Dort kann die
+  Seite nichts überdecken. Eingefügt wird in diesem Fall weiterhin nichts.
+- **Fenster der Erweiterung.** In den ersten 0,6 Sekunden nach dem Öffnen zählt kein Mausklick auf einen
+  Eintrag. So kann der zweite Klick eines Doppelklicks auf der Webseite nichts auslösen. Die Tastatur ist
+  nicht betroffen.
 - **Datenschutzerklärung auf der Projektseite:** Die gültige Fassung steht jetzt auf Deutsch und Englisch unter
   <https://opennit.de/datenschutz-vault>.
 

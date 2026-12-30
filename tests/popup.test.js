@@ -92,8 +92,18 @@ function stubs() {
         const errs = [];
         page.on('pageerror', e => { errs.push(e.message); console.log('PAGEERROR', e.message); });
         await page.addInitScript(stubs);
+        // Das Popup nimmt in den ersten Augenblicken nach dem Öffnen keinen Mausklick auf einen
+        // Eintrag an. Der Test klickt schneller als ein Mensch: Seine Uhr läuft dem Popup voraus,
+        // außer wo `early` genau diese Sperre prüft.
+        await page.addInitScript(() => {
+            let early = false;
+            try { early = !!JSON.parse(sessionStorage.getItem('__cfg') || '{}').early; } catch (e) { /* ignore */ }
+            if (early) return;
+            const real = Performance.prototype.now;
+            Performance.prototype.now = function () { return real.call(this) + 1000; };
+        });
         const URL = POPUP;
-        const open = async (cfg, q) => { await page.goto('about:blank'); await page.goto(URL); await page.evaluate(c => sessionStorage.setItem('__cfg', JSON.stringify(c)), cfg); await page.goto(URL + (q || '')); await page.waitForTimeout(350); };
+        const open = async (cfg, q, settle) => { await page.goto('about:blank'); await page.goto(URL); await page.evaluate(c => sessionStorage.setItem('__cfg', JSON.stringify(c)), cfg); await page.goto(URL + (q || '')); await page.waitForTimeout(settle === undefined ? 350 : settle); };
         const shot = async name => { if (!OUT) return; const h = await page.evaluate(() => document.body.scrollHeight); await page.setViewportSize({ width: 360, height: Math.min(Math.max(h, 200), 900) }); await page.screenshot({ path: `${OUT}/${scheme}-${name}.png` }); await page.setViewportSize({ width: 360, height: 600 }); };
         const log = t => page.evaluate(t => window.__log.filter(m => m.type === t), t);
         const vis = sel => page.evaluate(s => { const el = document.querySelector(s); return !!el && getComputedStyle(el).display !== 'none' && el.offsetParent !== null; }, sel);
@@ -119,6 +129,17 @@ function stubs() {
         ok(T('Unter den Treffern folgt der übrige Tresor'), groups.length === 4 && /^Für diese Seite/.test(groups[0]) && groups[1] === 'Favoriten' && groups[2] === 'Zuletzt verwendet' && groups[3] === 'Weitere Einträge (5)', groups);
         ok(T('Treffer stehen nicht doppelt in der Liste'), await page.evaluate(() => document.querySelectorAll('#eList .entry[data-id="1"]').length === 1 && document.querySelectorAll('#eList .entry[data-id="7"]').length === 1));
         await shot('2-treffer');
+        // Ein Mausklick in den ersten Augenblicken nach dem Öffnen zählt nicht: Hat ein Klick auf
+        // der Webseite das Fenster erst geöffnet, darf der zweite eines Doppelklicks nichts auslösen.
+        await open({ match: true, early: true }, '', 0);
+        await page.waitForSelector('.group.match .entry[data-act="fill"]');
+        const early = await page.evaluate(() => { const t = performance.now(); document.querySelector('.group.match .entry').click(); return t; });
+        await page.waitForTimeout(150);
+        ok(T('Früher Mausklick nach dem Öffnen füllt nichts aus'), early < 600 && (await log('FILL_TAB')).length === 0 && !(await vis('#detailPanel')), early);
+        await page.focus('.group.match .entry >> nth=0');
+        await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+        ok(T('Die Tastatur ist davon nicht betroffen'), (await log('FILL_TAB')).length === 1);
+        await open({ match: true });
         await page.click('.group.match .entry >> nth=0'); await page.waitForTimeout(500);
         const fills = await log('FILL_TAB');
         ok(T('Klick füllt direkt aus'), fills.length === 1 && fills[0].id === '1' && fills[0].force === false && (await log('__FILLED')).length === 1, fills);
