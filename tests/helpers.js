@@ -39,6 +39,8 @@ function checks(title) {
     return {
         ok(name, cond, extra) {
             list.push([name, !!cond]);
+            // CHECKS_VERBOSE=1 nennt jede Prüfung – so zeigt sich, wo ein Lauf hängt.
+            if (cond && process.env.CHECKS_VERBOSE) console.log('  ok      ' + name);
             if (!cond) console.log('  FEHLER  ' + name + (extra === undefined ? '' : '  ' + JSON.stringify(extra)));
         },
         finish() {

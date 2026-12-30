@@ -102,13 +102,29 @@ Inhaltsskript            Hintergrunddienst                    Rahmen der Erweite
 - **Sichtbarkeit.** Jedes anklickbare Element prüft, ob es tatsächlich zu sehen ist (`IntersectionObserver`
   mit `trackVisibility`). Ein Klick zählt nur, wenn genau dieses Element mindestens 250 ms vollständig,
   unverdeckt, nicht durchscheinend und nicht verzerrt sichtbar war. Ein Ausschnitt genügt nicht.
-  Kann der Rahmen das nicht bestätigen, geschieht nichts, auch nicht beim zweiten Klick; die Zeile nennt den
-  Grund und verweist auf das Symbol der Erweiterung. Das gilt ebenso für Speichern, Aktualisieren und „Nie"
-  im Speichern-Hinweis, für die Auswahl und das Anlegen eines Passkeys und für den 2FA-Chip. Kennt der
-  Browser die Prüfung nicht, nimmt der Rahmen keine Klicks an.
+  Die Prüfung kennt drei Zustände. *Bestätigt*: Der Klick zählt. *Noch offen*: Der Browser hat sich nach dem
+  Erscheinen, nach einer Größenänderung von außen oder nach dem Blättern noch nicht gemeldet (höchstens
+  900 ms); die Zeile bittet um einen zweiten Klick, statt vor einer verdeckten Liste zu warnen. *Widerlegt*:
+  Es geschieht nichts, auch nicht beim zweiten Klick. Eine Zeile der Vorschlagsliste schließt dann die Liste
+  und öffnet das Fenster der Erweiterung, das keine Seite überdecken kann (dort zählt in den ersten
+  600 ms kein Mausklick auf einen Eintrag, damit der zweite Klick eines Doppelklicks nichts auslöst); Speichern, Aktualisieren und
+  „Nie" im Speichern-Hinweis, die Auswahl und das Anlegen eines Passkeys und der 2FA-Chip nennen den Grund
+  und verweisen auf das Symbol der Erweiterung. Kennt der Browser die Prüfung nicht, nimmt der Rahmen keine
+  Klicks an.
+- **Oberste Ebene.** Die Hülle ist ein Popover (`popover="manual"`) und liegt damit in der obersten Ebene
+  des Browsers. Was die Seite auf ihren eigenen Inhalt legt, erreicht sie dort nicht: ein Filter oder eine
+  Transparenz auf `<html>` (Dunkelmodus der Seite oder einer anderen Erweiterung) und Elemente mit höchstem
+  `z-index`. Ohne das hielte die Sichtbarkeitsprüfung jede solche Seite für einen Angriff. Verdecken kann
+  die Seite die Hülle weiterhin mit einem eigenen Element der obersten Ebene; das erkennt die Prüfung.
+  Steht das Feld in einem sperrenden Dialog der Seite (`<dialog>` mit `showModal()`), hängt die Hülle in
+  diesem Dialog, weil alles außerhalb für Klicks gesperrt ist.
+- **Lage.** Die Liste erscheint in voller Höhe und ohne Schatten und schrumpft dann auf ihren Inhalt; so
+  ist jede Zeile vom ersten Bild an vollständig zu sehen. Fehlt unter dem Feld der Platz, steht sie darüber;
+  seitlich bleibt sie im Fenster.
 - **Größe.** Die Seite kann den Rahmen per CSS verkleinern (`zoom`). Der Rahmen vergleicht deshalb sein
   Verhältnis von Bildpunkten zu CSS-Pixeln mit dem des Hauptfensters, das der Hintergrunddienst beim
   Inhaltsskript des Hauptfensters erfragt. Weicht es um mehr als ein Zehntel ab, zählt kein Klick.
+  Hat sich der Maßstab seit der letzten Abfrage geändert (Zoom des Browsers), fragt der Rahmen erst neu.
 - **Verweilen.** Ein einzelner Klick genügt nur, wenn der Zeiger schon 150 ms im Rahmen war. Schiebt die
   Seite die Liste erst im Moment des Klicks unter den Zeiger, fragt die Zeile nach; der zweite Klick zählt
   frühestens 350 ms später und nur, wenn das Element dann sicher zu sehen ist.

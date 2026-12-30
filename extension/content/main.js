@@ -228,6 +228,7 @@ function renderDrop(field, token) {
     const mine = { handle: null, field };
     mine.handle = VaultFrames.create(token, 'list', {
         rect,
+        anchor: field,
         on(ev, msg) {
             if (ev === 'refocus') quietFocus(field);
             else if (ev === 'otp') fillOtp(field, msg.code);

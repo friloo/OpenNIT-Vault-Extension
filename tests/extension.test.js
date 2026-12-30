@@ -146,6 +146,16 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
         await calmClick(f.locator('.vi').nth(i));
         return f;
     }
+    // Das Fenster der Erweiterung (Popup am Symbol), das sie selbst geöffnet hat
+    // Aufrufe am Browser selbst haben keine eigene Frist: Keiner darf den Lauf aufhalten.
+    const soon = (p, ms = 5000) => Promise.race([Promise.resolve(p).catch(() => undefined), sleep(ms).then(() => undefined)]);
+    const bcdp = await b.browser.newBrowserCDPSession();
+    const vaultWindows = async () => ((await soon(bcdp.send('Target.getTargets'))) || { targetInfos: [] }).targetInfos.filter(x => x.url.startsWith(EXT + 'popup.html')).map(x => x.targetId);
+    const openedSince = async before => (await vaultWindows()).filter(id => !before.includes(id));
+    const closeOpenedSince = async before => { for (const id of await openedSince(before)) await soon(bcdp.send('Target.closeTarget', { targetId: id })); };
+    // Etwas, das die Seite wirklich über die Elemente der Erweiterung legen kann: ein eigenes
+    // Element in der obersten Ebene – fast durchsichtig und klickdurchlässig.
+    const COVER = () => { const o = document.createElement('div'); o.id = 'falle'; o.setAttribute('popover', 'manual'); o.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;margin:0;border:0;padding:0;background:#fff;opacity:.02;pointer-events:none'; document.documentElement.appendChild(o); o.showPopover(); };
     const fields = target => target.evaluate(() => ({ user: document.getElementById('user').value, pw: document.getElementById('pw').value }));
     const filled = (target, user, pw) => until(async () => { const f = await fields(target); return f.user === user && f.pw === pw; });
     const clearFields = target => target.evaluate(() => { document.getElementById('user').value = ''; document.getElementById('pw').value = ''; });
@@ -174,7 +184,9 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     await lf.evaluate(() => { const real = Performance.prototype.now; Performance.prototype.now = function () { return window.__clock != null ? window.__clock : real.call(this); }; window.__clock = 0; });
     await lf.locator('.vi').first().click();
     await sleep(300);
-    ok('Klick unmittelbar nach dem Erscheinen zählt nicht', (await reg.inputValue('#pw')) === '' && await listShown(reg) && !/Erneut klicken/.test(await rootText(lf)));
+    // Wer sehr schnell klickt, wird um einen zweiten Klick gebeten – nicht vor einer verdeckten Liste gewarnt.
+    ok('Klick unmittelbar nach dem Erscheinen zählt nicht und bittet um einen zweiten', (await reg.inputValue('#pw')) === '' && await listShown(reg)
+        && /Erneut klicken/.test(await rootText(lf)) && !/Nicht sicher/.test(await rootText(lf)), await rootText(lf));
     await lf.evaluate(() => { window.__clock = null; });
     // Ein Stylesheet der Seite kommt an die Hülle nicht heran
     const pageCss = await reg.addStyleTag({ content: 'html > div { opacity: 0 !important; top: 0 !important; }' });
@@ -216,34 +228,71 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
         if (onRow) break;
     }
     await sleep(260);
+    // Wirklich verkleinert: Der Klick füllt nichts aus. Die Auswahl geht im Fenster der
+    // Erweiterung weiter, das die Seite nicht anfassen kann.
+    let winBefore = await vaultWindows();
     await reg.mouse.down(); await reg.mouse.up();
-    await sleep(300);
-    const zoomText = await rootText(lf) || '';
-    await sleep(300);
-    await reg.mouse.down(); await reg.mouse.up();
-    await sleep(300);
-    ok('Verkleinerte Liste nimmt auch zwei Klicks nicht an', onRow && (await reg.inputValue('#pw')) === '' && /Nicht sicher sichtbar/.test(zoomText) && /Nicht sicher sichtbar/.test(await rootText(lf) || ''), { onRow, zoomText });
+    ok('Verkleinerte Liste: Der Klick füllt nichts aus, die Liste schließt, das Fenster der Erweiterung öffnet sich', onRow && await until(async () => !(await listShown(reg)))
+        && (await reg.inputValue('#pw')) === '' && await until(async () => (await openedSince(winBefore)).length > 0), { onRow });
+    await closeOpenedSince(winBefore);
     await reg.evaluate(() => { document.documentElement.style.zoom = ''; });
     await reg.mouse.move(5, 5);
-    // Dasselbe, wenn die Seite etwas über die Liste legt – auch fast durchsichtig und klickdurchlässig
+    await soon(reg.bringToFront());
+    await reg.click('#user'); await reg.click('#pw');
+    lf = await until(() => vaultFrame(reg, 'list'));
     await reg.keyboard.press('Escape');
-    ok('Esc schließt die Liste', await until(async () => !(await listShown(reg))));
+    ok('Esc schließt die Liste', !!lf && await until(async () => !(await listShown(reg))));
+    // Dasselbe, wenn die Seite etwas über die Liste legt – auch fast durchsichtig und klickdurchlässig
     await reg.click('#pw');
     lf = await until(() => vaultFrame(reg, 'list'));
-    await reg.evaluate(() => { const o = document.createElement('div'); o.id = 'falle'; o.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#fff;opacity:.02;pointer-events:none'; document.documentElement.appendChild(o); });
+    await reg.evaluate(COVER);
     await sleep(ARM_MS);
+    winBefore = await vaultWindows();
     await calmClick(lf.locator('.vi').first());
-    await sleep(450);
-    const coveredText = await rootText(lf) || '';
-    await calmClick(lf.locator('.vi').first());
-    await sleep(450);
-    ok('Überdeckte Liste: weder der erste noch der zweite Klick füllt etwas aus', (await reg.inputValue('#pw')) === '' && /Nicht sicher sichtbar/.test(coveredText) && /Nicht sicher sichtbar/.test(await rootText(lf) || ''), coveredText);
-    // Liegt nichts mehr darüber, genügt ein Klick
+    ok('Überdeckte Liste: Der Klick füllt nichts aus, die Liste schließt, das Fenster der Erweiterung öffnet sich', await until(async () => !(await listShown(reg)))
+        && (await reg.inputValue('#pw')) === '' && await until(async () => (await openedSince(winBefore)).length > 0));
+    await closeOpenedSince(winBefore);
     await reg.evaluate(() => { document.getElementById('falle').remove(); });
+    await soon(reg.bringToFront());
+    // Was die Seite nur auf ihren eigenen Inhalt legt, erreicht die Liste nicht: ein Filter
+    // oder eine Transparenz auf dem ganzen Dokument (Dunkelmodus) und Elemente ganz oben in
+    // ihrer Stapelreihenfolge. Die Liste liegt darüber, ein Klick genügt.
+    await reg.evaluate(() => {
+        document.documentElement.style.filter = 'invert(1) hue-rotate(180deg)';
+        document.documentElement.style.opacity = '0.98';
+        const o = document.createElement('div'); o.id = 'decke'; o.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none'; document.documentElement.appendChild(o);
+    });
+    await reg.click('#user'); await reg.click('#pw');
+    lf = await until(() => vaultFrame(reg, 'list'));
     await sleep(ARM_MS);
     await calmClick(lf.locator('.vi').first());
-    ok('Echter Klick erzeugt das Passwort in beiden Feldern', await until(async () => { const v = await reg.inputValue('#pw'); return v.length === 20 && v === await reg.inputValue('#pw2'); }));
+    ok('Filter und Transparenz auf der ganzen Seite: Ein Klick erzeugt das Passwort in beiden Feldern', await until(async () => { const v = await reg.inputValue('#pw'); return v.length === 20 && v === await reg.inputValue('#pw2'); }), await rootText(lf));
+    await reg.evaluate(() => { document.documentElement.style.filter = ''; document.documentElement.style.opacity = ''; document.getElementById('decke').remove(); });
     ok('Meldung nach dem Erzeugen', await until(async () => /Starkes Passwort eingesetzt/.test(await toastText(reg) || '')));
+    // Lage: Fehlt unter dem Feld der Platz, steht die Liste darüber; seitlich bleibt sie im Fenster.
+    const geo = watch(await ctx.newPage());
+    await geo.goto(site('portal.test') + '/neu');
+    await geo.evaluate(() => { document.body.style.cssText = 'margin:0;height:100vh;display:flex;align-items:flex-end;justify-content:flex-end;padding:0 12px 24px;box-sizing:border-box'; });
+    await geo.click('#pw');
+    let gf = await until(() => vaultFrame(geo, 'list'));
+    const lay = await until(async () => {
+        const r = await geo.evaluate(() => { const h = document.documentElement.lastElementChild.getBoundingClientRect(), f = document.getElementById('pw').getBoundingClientRect(); return { top: h.top, bottom: h.bottom, left: h.left, right: h.right, height: h.height, fieldTop: f.top, vw: document.documentElement.clientWidth }; });
+        return r.height < 300 && r.bottom <= r.fieldTop ? r : null;
+    });
+    ok('Feld am unteren Rand: Die Liste steht über dem Feld und ganz im Fenster', !!lay && lay.top >= 0 && lay.left >= 0 && lay.right <= lay.vw, lay);
+    await sleep(ARM_MS);
+    if (gf) await calmClick(gf.locator('.vi').first());
+    ok('Feld am unteren Rand: Die Liste nimmt den Klick an', await until(async () => (await geo.inputValue('#pw')).length === 20));
+    // Ein Dialog der Seite, der alles Übrige sperrt: Die Liste kommt hinein und bleibt erreichbar.
+    await geo.goto(site('portal.test') + '/neu');
+    await geo.evaluate(() => { const d = document.createElement('dialog'); d.id = 'dlg'; d.style.padding = '40px'; d.appendChild(document.querySelector('form')); document.body.appendChild(d); d.showModal(); });
+    await geo.click('#pw');
+    gf = await until(() => vaultFrame(geo, 'list'));
+    const inDialog = await geo.evaluate(() => { const h = document.getElementById('dlg').lastElementChild; return !!h && h.tagName === 'DIV' && h.hasAttribute('popover'); });
+    await sleep(ARM_MS);
+    if (gf) await calmClick(gf.locator('.vi').first());
+    ok('Feld in einem sperrenden Dialog der Seite: Die Liste ist erreichbar und füllt aus', !!gf && inDialog && await until(async () => (await geo.inputValue('#pw')).length === 20), { inDialog });
+    await geo.close();
     // Passkeys gibt es nur in sicherem Kontext – der eigene Rechner zählt dazu.
     const secure = watch(await ctx.newPage());
     await secure.goto(`http://127.0.0.1:${port}/neu`);
@@ -301,6 +350,8 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
         await evalIn("document.getElementById('lockPin').value = '1234'; document.getElementById('lockSubmit').click(); true");
         ok('Nach dem Entsperren: zwei Treffer', await until(() => evalIn("document.querySelectorAll('.group.match .entry[data-act=\"fill\"]').length === 2")));
         ok('Darunter der übrige Tresor', await evalIn("[...document.querySelectorAll('#eList .section-lbl')].some(l => l.textContent.trim() === 'Weitere Einträge (3)')"));
+        // In den ersten Augenblicken nach dem Öffnen nimmt das Popup keinen Mausklick auf einen Eintrag an.
+        await until(() => evalIn('performance.now() >= 620'));
         await evalIn("document.querySelector('.group.match .entry').click(); true");
         ok('Ein Klick im Popup füllt die Seite', await filled(portal, 'admin@firma.de', 'pw-1'));
         ok('Popup schließt sich', await until(async () => !(await popupTarget())));
@@ -518,6 +569,8 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     const pop = watch(await ctx.newPage());
     await pop.goto(EXT + 'popup.html');
     await pop.waitForSelector('#eList .entry', { timeout: 8000 });
+    // In den ersten Augenblicken nach dem Öffnen nimmt das Popup keinen Mausklick auf einen Eintrag an.
+    await pop.waitForFunction(() => performance.now() >= 620);
     await pop.click('#eList .entry >> nth=0');
     await pop.click('#btnDetailEdit');
     ok('Formular: Ablaufdatum vorbelegt', await until(async () => (await pop.inputValue('#neExpires')) === '2027-03-31'));
@@ -802,7 +855,7 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     ok('Nachgemachtes Absenden löst kein Speichern-Angebot aus', !(await vaultFrame(cap, 'save')));
     await cap.press('#pw', 'Enter');
     const bn = await until(() => vaultFrame(cap, 'save'), 8000, 300);
-    await cap.evaluate(() => { const oS = document.createElement('div'); oS.id = 'falle'; oS.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#fff;opacity:.02;pointer-events:none'; document.documentElement.appendChild(oS); });
+    await cap.evaluate(COVER);
     await sleep(ARM_MS);
     const entryPosts = () => calls.filter(c => c.m === 'POST' && c.p === '/entries').length;
     const postsBefore = entryPosts();

@@ -100,6 +100,7 @@ export default {
     '<b>{host}</b> ({rp}) möchte einen Passkey anlegen.': '<b>{host}</b> ({rp}) wants to create a passkey.',
     'Nicht sicher sichtbar – bitte das Symbol der Erweiterung nutzen': 'Not clearly visible – please use the extension icon instead',
     'Nicht sicher sichtbar': 'Not clearly visible',
+    'Nicht sicher sichtbar – das Fenster der Erweiterung öffnet sich': 'Not clearly visible – the extension window opens',
     'Erneut Enter drücken zum Bestätigen': 'Press Enter again to confirm',
     'Unverschlüsselt – erneut Enter drücken zum Ausfüllen': 'Not encrypted – press Enter again to fill',
     'Passkey schon vorhanden': 'Passkey already exists',

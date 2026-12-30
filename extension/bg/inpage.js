@@ -335,6 +335,11 @@ async function actList(v, msg) {
         case 'unlock':
             await openVault();
             return { ok: true };
+        // Die Liste hält sich für verdeckt: Die Auswahl geht im Fenster der Erweiterung weiter.
+        case 'vault':
+            await closeView(v);
+            await openVault();
+            return { ok: true };
         case 'passkey': {
             if (!(v.priv.passkeyIds || []).includes(id)) return { ok: false };
             await dropView(v.token);
