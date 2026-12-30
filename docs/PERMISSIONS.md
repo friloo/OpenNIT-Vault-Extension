@@ -79,6 +79,23 @@ Zwischenablage wird ein Offscreen-Dokument (Reason `CLIPBOARD`) genutzt – etwa
 2FA-Code oder ein Benutzername aus der Vorschlagsliste kopiert wird. Das Dokument nimmt nur Nachrichten des
 Hintergrunddienstes an, nicht aus Webseiten.
 
+## `clipboardWrite`
+
+**Warum:** Das Offscreen-Dokument hat nie den Fokus und keine Nutzereingabe. Ohne diese Berechtigung
+verweigert der Browser dort jedes Schreiben in die Zwischenablage. Gebraucht wird sie für drei Dinge:
+den frischen 2FA-Code für den nächsten Anmeldeschritt bereitlegen, einen Wert aus dem Kontextmenü
+kopieren, wenn kein Feld den Fokus hat, und die Zwischenablage nach 30 Sekunden wieder leeren. Die
+Erweiterung liest die Zwischenablage nie (`clipboardRead` ist nicht angefragt).
+
+**Hinweis des Browsers:** „Daten ändern, die Sie kopieren und einfügen". Kommt die Berechtigung mit
+einem Update dazu, hält Chrome die Erweiterung an, bis der Nutzer zustimmt.
+
+**Text für das Formular im Chrome Web Store:**
+> Die Erweiterung legt auf Wunsch des Nutzers Zugangsdaten und Einmalcodes (2FA) aus dem eigenen
+> OpenNIT-Tresor in die Zwischenablage und leert sie nach 30 Sekunden wieder. Das geschieht im
+> Hintergrund über ein Offscreen-Dokument, das ohne diese Berechtigung nicht in die Zwischenablage
+> schreiben darf. Die Zwischenablage wird nie gelesen.
+
 ## `identity`
 
 **Warum:** Für die **SSO-Anmeldung** (`chrome.identity.launchWebAuthFlow`, OAuth 2.0 + PKCE). Öffnet die

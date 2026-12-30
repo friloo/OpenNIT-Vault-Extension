@@ -156,6 +156,10 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     // Etwas, das die Seite wirklich über die Elemente der Erweiterung legen kann: ein eigenes
     // Element in der obersten Ebene – fast durchsichtig und klickdurchlässig.
     const COVER = () => { const o = document.createElement('div'); o.id = 'falle'; o.setAttribute('popover', 'manual'); o.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;margin:0;border:0;padding:0;background:#fff;opacity:.02;pointer-events:none'; document.documentElement.appendChild(o); o.showPopover(); };
+    // Die echte Zwischenablage des Browsers: mit Strg+C füllen und mit Strg+V auslesen, wie ein Nutzer.
+    const clipPage = async fn => { const p = await ctx.newPage(); await p.setContent('<textarea id="z"></textarea>'); await p.bringToFront(); try { return await fn(p); } finally { await p.close(); } };
+    const clipSet = text => clipPage(async p => { await p.evaluate(v => { const z = /** @type {HTMLTextAreaElement} */ (document.getElementById('z')); z.value = v; z.focus(); z.select(); }, text); await p.keyboard.press('Control+C'); await sleep(150); });
+    const clipGet = () => clipPage(async p => { await p.focus('#z'); await p.keyboard.press('Control+V'); await sleep(200); return p.inputValue('#z'); });
     const fields = target => target.evaluate(() => ({ user: document.getElementById('user').value, pw: document.getElementById('pw').value }));
     const filled = (target, user, pw) => until(async () => { const f = await fields(target); return f.user === user && f.pw === pw; });
     const clearFields = target => target.evaluate(() => { document.getElementById('user').value = ''; document.getElementById('pw').value = ''; });
@@ -469,8 +473,18 @@ const FRAME_MESSAGES = ['GET_API_VERSION', 'GET_FAVICON', 'INPAGE_ACT', 'INPAGE_
     await until(async () => /Testportal Benutzer/.test(await listText(step) || ''));
     await clickItem(step, 1);
     ok('Klick auf einen Vorschlag füllt aus', await filled(step, 'max@firma.de', 'pw-2'));
+    await clipSet('vorher');
+    ok('Die Zwischenablage lässt sich im Test auslesen', (await clipGet()) === 'vorher');
+    await step.bringToFront();
     await step.goto(site('sso.test') + '/otp');
     ok('Folgeseite im selben Tab: 2FA-Code liegt bereit, auch auf anderem Host', await until(async () => /123 456/.test(await toastText(step) || '')));
+    ok('Der Hinweis nennt den Code als kopiert', /kopiert/.test(await toastText(step) || ''), await toastText(step));
+    // Der Code liegt wirklich in der Zwischenablage – nicht nur im Hinweis.
+    ok('2FA-Code liegt in der Zwischenablage', await until(async () => (await clipGet()) === '123456', 3000, 300), await clipGet());
+    // Das vorgemerkte Leeren entfernt ihn wieder (im Test sofort statt nach 30 Sekunden).
+    ok('Das Leeren ist vorgemerkt', await ext.evaluate(() => chrome.alarms.get('clipClear').then(a => !!a)));
+    await ext.evaluate(() => chrome.alarms.create('clipClear', { when: Date.now() + 100 }));
+    ok('Nach dem Leeren ist der Code aus der Zwischenablage verschwunden', await until(async () => (await clipGet()).trim() === '', 5000, 400), await clipGet());
     await step.close();
 
     // ── 4d. „Passwort speichern?" ──

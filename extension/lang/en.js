@@ -16,6 +16,7 @@ export default {
     'Erneut versuchen': 'Try again',
     'Einstellungen': 'Settings',
     'Fehler': 'Error',
+    'Kopieren nicht möglich': 'Could not copy',
     'Fehler: {msg}': 'Error: {msg}',
     'Nicht möglich': 'Not possible',
     'Nicht verfügbar': 'Not available',

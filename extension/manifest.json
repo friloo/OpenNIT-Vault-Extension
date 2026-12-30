@@ -8,6 +8,7 @@
         "storage",
         "alarms",
         "offscreen",
+        "clipboardWrite",
         "identity",
         "contextMenus"
     ],

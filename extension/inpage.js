@@ -579,7 +579,9 @@ function renderToast(v, label) {
         const code = String(v.totp.code || '');
         const remaining = Number(v.totp.remaining) > 0 ? Number(v.totp.remaining) : TOTP_PERIOD;
         n.className = 'n code';
-        n.innerHTML = '<div class="l">' + esc(t('2FA-Code kopiert')) + '</div><div class="c"></div>'
+        // Nur „kopiert" sagen, wenn der Code wirklich in der Zwischenablage liegt.
+        const title = v.totp.copied === false ? t('2FA-Code') : t('2FA-Code kopiert');
+        n.innerHTML = '<div class="l">' + esc(title) + '</div><div class="c"></div>'
             + '<div class="r"><div class="w"><div class="bar"></div></div><span class="secs"></span></div>';
         /** @type {HTMLElement} */ (n.querySelector('.c')).textContent = code.length === 6 ? code.slice(0, 3) + ' ' + code.slice(3) : code;
         const bar = /** @type {HTMLElement} */ (n.querySelector('.bar'));
@@ -596,11 +598,12 @@ function renderToast(v, label) {
         };
         tick();
         setInterval(tick, 1000);
-        say(t('2FA-Code kopiert'));
+        say(title);
     } else {
         const texts = {
             user_copied: t('Benutzername kopiert'),
             clip_copied: t('In die Zwischenablage kopiert'),
+            clip_failed: t('Kopieren nicht möglich'),
             saved: t('Eintrag gespeichert'),
             updated: t('Passwort aktualisiert'),
             gen_filled: t('Starkes Passwort eingesetzt – nach dem Absenden bietet {app} das Speichern an', { app: label || 'OpenNIT Vault' }),

@@ -19,7 +19,17 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
 - **Anmeldung in einem Dialog der Seite.** Sperrt die Seite alles außerhalb eines Dialogs, war die Liste
   nicht anklickbar. Sie erscheint jetzt im Dialog.
 
+- **2FA-Code kam nicht in der Zwischenablage an.** Nach dem Ausfüllen zeigte der Hinweis „2FA-Code
+  kopiert", die Zwischenablage blieb aber unverändert. Dasselbe galt für das Kopieren über das
+  Kontextmenü und für das automatische Leeren nach 30 Sekunden. Der Erweiterung fehlte dafür die
+  Berechtigung zum Schreiben der Zwischenablage. Das Kopieren im Fenster der Erweiterung war nicht
+  betroffen.
+- **Ehrlicher Hinweis.** Gelingt das Kopieren nicht, sagt der Hinweis das, statt „kopiert" zu melden.
+
 ### Geändert
+- **Neue Berechtigung „Daten ändern, die Sie kopieren und einfügen".** Nach dem Update hält Chrome die
+  Erweiterung an, bis du der Berechtigung zustimmst. Die Erweiterung schreibt nur in die Zwischenablage
+  und liest sie nie.
 - **Wirklich verdeckte Liste.** Legt eine Seite tatsächlich etwas über die Vorschlagsliste oder verkleinert
   sie, öffnet ein Klick auf einen Vorschlag jetzt von selbst das Fenster der Erweiterung. Dort kann die
   Seite nichts überdecken. Eingefügt wird in diesem Fall weiterhin nichts.
