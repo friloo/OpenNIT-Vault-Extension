@@ -5,6 +5,8 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
 
 ## [Unreleased]
 
+## [2.10.2] - 2026-12-30
+
 ### Behoben
 - **Falsche Meldung „Nicht sicher sichtbar" an der Vorschlagsliste.** Die Liste am Passwortfeld hat sich
   auf manchen Seiten grundlos geweigert und auf das Symbol der Erweiterung verwiesen. Das hatte zwei
