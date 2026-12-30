@@ -117,7 +117,7 @@ Alle Bilder erzeugt `node tools/make_store_images.js` aus der echten Erweiterung
   einer Seite, die nach einem Passkey fragt, wenn im Tresor Passkeys liegen.
 - Nicht verkauft/weitergegeben. Nicht für Werbung/Bonität genutzt.
 - Verschlüsselte Übertragung (HTTPS).
-- **Datenschutzerklärung-URL:** <https://github.com/friloo/OpenNIT-Vault-Extension/blob/main/PRIVACY.md>
+- **Datenschutzerklärung-URL:** <https://opennit.de/datenschutz-vault> (englisch: <https://opennit.de/en/datenschutz-vault>)
 
 ## Pflichtangaben vor Einreichung
 

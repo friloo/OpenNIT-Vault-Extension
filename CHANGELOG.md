@@ -26,6 +26,8 @@ Die Erweiterungsversion (`manifest.json`) ist unabhängig von der OpenNIT-Server
 - **Fenster der Erweiterung.** In den ersten 0,6 Sekunden nach dem Öffnen zählt kein Mausklick auf einen
   Eintrag. So kann der zweite Klick eines Doppelklicks auf der Webseite nichts auslösen. Die Tastatur ist
   nicht betroffen.
+- **Datenschutzerklärung auf der Projektseite:** Die gültige Fassung steht jetzt auf Deutsch und Englisch unter
+  <https://opennit.de/datenschutz-vault>.
 
 ## [2.10.1] - 2026-12-25
 
